@@ -116,6 +116,9 @@ def run() -> None:
         if "Token Required" in str(e) or "GWM_0003" in str(e):
             print("[경고] PortWatch 원천 비공개 전환(토큰 필요) — 갱신 건너뜀, 이전 해협 데이터 유지")
             return
+        if "ArcGIS 오류 응답" in str(e):   # 2026-12-01: 400 "Object reference not set…" — IMF 서버 측 오류
+            print(f"[경고] PortWatch 서버 측 오류 — 갱신 건너뜀, 이전 해협 데이터 유지(다음 실행 재시도): {str(e)[-120:]}")
+            return
         raise
     if raw.empty:
         raise SystemExit("[오류] PortWatch 응답 0건 — 엔드포인트·네트워크 확인 필요")

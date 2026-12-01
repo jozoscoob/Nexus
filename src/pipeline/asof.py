@@ -146,6 +146,10 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
     "PW_":       ReleaseRule("lag_days", lag_days=9,
                              note="IMF PortWatch 해협 통과 척수: 주 1회 배치 갱신·4~7일 지연(실측 2026-11-19 최신 11-15) "
                                   "— 주 초 관측분이 다음 배치까지 밀리는 최악 지연 보수 적용"),
+    "ACLED_":    ReleaseRule("lag_days", lag_days=10,
+                             note="ACLED 주별 집계(주 시작일 기준) — 주간 갱신·보강 지연을 보수 적용(2026-12-01)"),
+    "AIS_":      ReleaseRule("immediate", lag_days=1,
+                             note="AISstream 상시 수신 일별 집계(UTC 일자) — 하루가 끝난 뒤 사용(2026-12-01)"),
     "MARALERT_": ReleaseRule("immediate", lag_days=1,
                              note="해사 보안 경보 보도 건수(UKMTO·JMIC·MARAD·NGA) — 수집이 장 마감 이후라 GDELT와 같은 사유로 1일 지연"),
     "BCAA":      ReleaseRule("immediate"),
@@ -216,8 +220,10 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
     "shortwave_":      ReleaseRule("lag_days", lag_days=6, note="동일(ERA5-Land)"),
     "et0_":            ReleaseRule("lag_days", lag_days=6, note="동일(ERA5-Land)"),
     "sunshine_":       ReleaseRule("lag_days", lag_days=6, note="동일(ERA5-Land)"),
-    "NASA_POWER_":     ReleaseRule("lag_days", lag_days=7,
-                                   note="NASA POWER — 위성 처리 지연 약 1주"),
+    # 2026-12-01: 보유 NASA POWER는 전부 월 집계(price_date=월초). 구 규칙 lag_days=7은 월초+7일로
+    #   월이 끝나기 전에 가용 처리했다(Codex 지적 11-28-D1·D2, 12-01-D1·D2) → 월 종료 후 8일
+    "NASA_POWER":      ReleaseRule("monthly_on_day", day=8,
+                                   note="NASA POWER 월 집계 — 대상월 종료 후 약 1주(위성 처리 지연)"),
     "USDM_":           ReleaseRule("lag_days", lag_days=5,
                                    note="US Drought Monitor — 화요일 관측, 목요일 08:30 ET 공개"),
     # 2026-09-13: 산지 예보 층(Open-Meteo forecast, FCST_{var}_{region}). event_time=유효일(미래)

@@ -202,6 +202,7 @@ def fetch_eia_brent(start: str, end: str) -> pd.DataFrame:
     df["value"] = pd.to_numeric(df["value"], errors="coerce")
     df["source_name"] = "EIA"
     df["indicator_code"] = "BRENT_USD_BBL"
+    df["unit"] = "USD/bbl"   # 병합 단계는 빈 단위만 채움 — 원천에서 명시(Codex 지적 11-28-D3·12-01-D5)
     return df.dropna(subset=["value"])
 
 
@@ -291,29 +292,43 @@ def fetch_kosis_cpi_korea(start_yyyymm: str = "201001") -> pd.DataFrame:
     b64_key = _kosis_b64_key(api_key)
     end_yyyymm = date.today().strftime("%Y%m")
     # A-078: DT(관측값)가 outputFields에 없으면 레코드는 오지만 값 파싱이 전부 None → 0건 저장.
-    OUTPUT_FIELDS = "ORG_ID+TBL_ID+OBJ_ID+ITM_ID+OBJ_NM_ENG+NM_ENG+ITM_NM_ENG+UNIT_NM_ENG+PRD_SE+PRD_DE+DT+"
+    # 2026-12-01 실측: 필드 구분자는 공백(URL에서 '+')이어야 함 — 문자 '+'를 넣으면 %2B로 인코딩돼 DT 외 필드가 빠짐
+    #   (수신 22건·적재 0건의 원인). 품목성질별(DT_1J22002)은 분류가 2단계라 objL2도 필수(err 20 '필수요청변수 objL').
+    OUTPUT_FIELDS = "ORG_ID TBL_ID OBJ_ID ITM_ID OBJ_NM_ENG NM_ENG ITM_NM_ENG UNIT_NM_ENG PRD_SE PRD_DE DT"
 
-    # 수집 대상 테이블 (CPI 총지수 + 품목성질별). objL1은 테이블별 분류값.
+    # 수집 대상 테이블 (CPI 총지수 + 품목성질별). objL1·objL2는 테이블별 분류값.
     KOSIS_TABLES = [
-        {"tblId": "DT_1J22003", "objL1": "T10", "label": "CPI_KOREA_TOTAL"},
-        {"tblId": "DT_1J22002", "objL1": "ALL", "label": "CPI_KOREA_ITEM_CLASS"},
+        {"tblId": "DT_1J22003", "objL1": "T10", "objL2": "", "label": "CPI_KOREA_TOTAL"},
+        {"tblId": "DT_1J22002", "objL1": "ALL", "objL2": "ALL", "label": "CPI_KOREA_ITEM_CLASS"},
     ]
 
+    def _windows(tbl: dict) -> list[tuple[str, str]]:
+        """분류 전체(ALL) 테이블은 KOSIS 4만 셀 상한(err 31) 때문에 5년 창으로 나눠 요청."""
+        if tbl["objL1"] != "ALL":
+            return [(start_yyyymm, end_yyyymm)]
+        out, y = [], int(start_yyyymm[:4])
+        while y <= int(end_yyyymm[:4]):
+            a = f"{y}01" if y > int(start_yyyymm[:4]) else start_yyyymm
+            b = min(f"{y + 4}12", end_yyyymm)
+            out.append((a, b))
+            y += 5
+        return out
+
     all_rows: list[dict] = []
-    for tbl in KOSIS_TABLES:
+    for tbl, (w_start, w_end) in [(t, w) for t in KOSIS_TABLES for w in _windows(t)]:
         try:
             raw = _fetch("https://kosis.kr/openapi/Param/statisticsParameterData.do", {
                 "method":       "getList",
                 "apiKey":       b64_key,
-                "itmId":        "T+",
+                "itmId":        "T",
                 "objL1":        tbl["objL1"],
-                "objL2":        "", "objL3": "", "objL4": "",
+                "objL2":        tbl["objL2"], "objL3": "", "objL4": "",
                 "objL5":        "", "objL6": "", "objL7": "", "objL8": "",
                 "format":       "json",
                 "jsonVD":       "Y",
                 "prdSe":        "M",
-                "startPrdDe":   start_yyyymm,
-                "endPrdDe":     end_yyyymm,
+                "startPrdDe":   w_start,
+                "endPrdDe":     w_end,
                 "outputFields": OUTPUT_FIELDS,
                 "smblChk":      "N",
                 "orgId":        "101",
@@ -340,9 +355,13 @@ def fetch_kosis_cpi_korea(start_yyyymm: str = "201001") -> pd.DataFrame:
                 cls = next((str(rec[k]).strip() for k in
                             ("C1", "ITM_ID", "itm_id", "OBJ_ID", "obj_id")
                             if rec.get(k)), "")
-                code = f"{tbl['label']}_{cls}" if (cls and tbl["objL1"] == "ALL") else tbl["label"]
-                cls_name = next((str(rec[k]).strip() for k in
-                                 ("C1_NM", "OBJ_NM_ENG", "ITM_NM_ENG") if rec.get(k)), "")
+                c2 = str(rec.get("C2", "") or "").strip()   # 2단계 분류(품목성질별) — 없으면 1단계만
+                code = (f"{tbl['label']}_{cls}" + (f"_{c2}" if c2 else "")) if (cls and tbl["objL1"] == "ALL") \
+                    else tbl["label"]
+                cls_name = " / ".join(x for x in (
+                    next((str(rec[k]).strip() for k in ("C1_NM_ENG", "C1_NM", "OBJ_NM_ENG", "ITM_NM_ENG")
+                          if rec.get(k)), ""),
+                    str(rec.get("C2_NM_ENG", "") or "").strip()) if x)
                 all_rows.append({
                     "price_date":     pd.to_datetime(period, format="%Y%m", errors="coerce"),
                     "indicator_code": code,

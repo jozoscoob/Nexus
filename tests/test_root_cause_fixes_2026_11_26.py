@@ -121,3 +121,33 @@ def test_esr_requests_next_marketing_year(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(pc, "_fetch_fas_esr", lambda url, api_key=None, **k: asked.append(url) or [])
     pc.fetch_fas_esr_soybean_oil(start_year=date.today().year)
     assert any(f"/marketYear/{date.today().year + 1}" in u for u in asked)
+
+
+def test_nasa_power_monthly_available_after_month_end() -> None:
+    """2026-12-01: NASA POWER 월 집계는 대상월이 끝난 뒤에만 사용 가능(구 규칙은 월초+7일)."""
+    df = pd.DataFrame({"price_date": [pd.Timestamp("2026-11-01")], "indicator_code": ["T2M_US_Iowa"],
+                       "value": [1.0], "source_name": ["NASA_POWER"],
+                       "ingested_at": [pd.Timestamp("2026-12-05", tz="UTC")]})
+    out = asof.attach_asof(df, source="NASA_POWER")
+    assert pd.to_datetime(out["available_at"]).iloc[0] > pd.Timestamp("2026-11-30")
+
+
+def test_unreleased_zero_tail_dropped_but_real_zero_kept() -> None:
+    """2026-12-01: 파일 전체가 0인 마지막 달(미발표)은 제거, 중간의 실제 0(무역 부재)은 보존."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("gats", "scripts/ingest_gats_data.py")
+    g = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(g)
+    df = pd.DataFrame({"price_date": ["2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01"],
+                       "value": [5.0, 0.0, 3.0, 0.0]})
+    out = g.drop_unreleased_tail(df)
+    assert list(out["price_date"]) == ["2026-08-01", "2026-09-01", "2026-10-01"]
+
+
+def test_customs_country_name_from_country_field() -> None:
+    """2026-12-01: 국가별 XML의 statKor는 품목 설명, 국가명은 statCdCntnKor1."""
+    from src.pipeline.connectors import customs_connector as cc
+    rows = [{"year": "2026.01", "hsCode": "1507100000", "statKor": "식품용", "statCdCntnKor1": "미국",
+             "statCd": "US", "impDlr": "1", "impWgt": "1"}]
+    df = cc._normalize_customs_df(rows, "KoreaCustoms/nitemtrade")
+    assert df["country_name"].iloc[0] == "미국" and df["item_desc"].iloc[0] == "식품용"

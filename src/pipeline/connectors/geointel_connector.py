@@ -45,7 +45,8 @@ OUTPUT_DIR = "data/raw"
 USGS_EQ_URL  = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson"
 NOAA_URL     = "https://api.weather.gov/alerts/active"
 GDELT_URL    = "https://api.gdeltproject.org/api/v2/doc/doc"
-FIRMS_BASE   = "https://firms.modaps.eosdis.nasa.gov/api/country/csv"
+FIRMS_BASE   = "https://firms.modaps.eosdis.nasa.gov/api/country/csv"   # 2026-12-01부터 미사용(400)
+FIRMS_AREA   = "https://firms.modaps.eosdis.nasa.gov/api/area/csv"
 
 # 대두유 공급망 핵심 지역 (지진 필터링 기준)
 SBO_REGIONS: dict[str, dict[str, float]] = {
@@ -302,13 +303,16 @@ def fetch_nasa_firms_fires() -> pd.DataFrame:
         frame.attrs["not_configured"] = True
         return frame
 
-    today = pd.Timestamp.now(tz="UTC").date().isoformat()
     rows  = []
-    countries = ("BRA", "ARG", "USA", "IDN", "MYS")
+    # 2026-12-01 실측: 국가(country) 엔드포인트는 키가 유효해도 400 'Invalid API call' — 영역(area) 엔드포인트로 전환.
+    #   국가 경계 상자(서경·남위 음수: 서,남,동,북) — 인접국 일부가 섞이는 근사치임을 note에 남김
+    boxes = {"BRA": "-74,-34,-34,5", "ARG": "-74,-56,-53,-21", "USA": "-125,24,-66,50",
+             "IDN": "95,-11,141,6", "MYS": "99,0,120,8"}
+    countries = tuple(boxes)
     confirmed = 0
     for country in countries:
         try:
-            url = f"{FIRMS_BASE}/{firms_key}/VIIRS_SNPP_NRT/{country}/1/{today}"
+            url = f"{FIRMS_AREA}/{firms_key}/VIIRS_SNPP_NRT/{boxes[country]}/1"
             text = _retry_get(url).text
             lines = text.splitlines()
             if not lines or not lines[0].startswith("latitude,longitude,"):

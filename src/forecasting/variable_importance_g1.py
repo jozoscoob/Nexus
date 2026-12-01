@@ -431,7 +431,8 @@ FILE_PATTERNS: dict[str, str] = {
     "fx_brl_usd_historical": "거시경제(BRL/USD 환율 15개년 업로드 — 투자 포털 원본)",
     "enso_oni_historical":   "기후(ENSO ONI 1950~ 업로드 — NOAA PSL)",
     # A-274: AIS 해협 탱커 파케이(ais_strait_risk_*) — 미등록이라 해상 위험 카드 '선박 위치 미수집'이 구조적이었음
-    "ais_strait_risk":       "해협 탱커 통항(AIS·검색 요약)",
+    "portwatch_chokepoints": "해협 선박 통항(IMF PortWatch·주간 기준선·4~7일 지연)",
+    "ais_strait_risk":       "해협 탱커 통항(AIS·일별 실시간 집계)",
     # A-291: 시장·유통 구조 지표(대두유–팜유 차이·BOHO·기름 가치 비중·바이오연료 비중·한국 수입 원산지)
     "structural_indicators": "시장·유통 구조 지표(파생 — src/features/structural_indicators.py)",
 }

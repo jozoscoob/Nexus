@@ -383,7 +383,9 @@ def _normalize_customs_df(all_rows: list[dict], source_tag: str) -> pd.DataFrame
         #   유실됨. 구 JSON 필드명만 매핑해 price_date 파생 불가 → attach_asof ValueError
         #   → 통합 런 관세청 잡 exit 1의 직접 원인.
         "year":        "stat_year",
-        "statKor":     "country_name",
+        # 2026-12-01 실데이터 확인: statKor는 품목 설명(식품용·기타), 국가명은 statCdCntnKor1(Codex 지적 2026-12-01-D6)
+        "statKor":     "item_desc",
+        "statCdCntnKor1": "country_name",
         "hsCode":      "hs_code",
         "impDlr":      "import_cif_usd",
         "impWgt":      "import_weight_kg",

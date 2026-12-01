@@ -696,6 +696,9 @@ def run(start_year: int | None = None) -> None:
             # A-263: 예보는 관측 파케이에 섞지 않고 별도 파일로 저장한다(품질 게이트·마트 분리).
             fout = f"{OUTPUT_DIR}/climate_forecast_{today}.parquet"
             forecast = attach_asof(forecast, source="CLIMATE")
+            # 실시간 예보 스냅샷 — 발행일 자정이 아니라 실제 수집 시각부터 사용 가능(Codex 지적 11-27-D2 외)
+            ing = pd.to_datetime(forecast["ingested_at"], utc=True).dt.tz_localize(None)
+            forecast["available_at"] = pd.concat([pd.to_datetime(forecast["available_at"]), ing], axis=1).max(axis=1)
             forecast.to_parquet(fout, index=False)
             print(f"[완료] 산지 예보 {len(forecast):,}건 저장 → {fout} (관측 파케이와 분리)")
 

@@ -198,7 +198,17 @@ def pipeline(wf_id: str, name: str, cron: str, cron_label: str) -> dict:
                "typeVersion": 2, "position": [x0 + 260, y]},
               email_node("요약 메일 보내기", [x0 + 520, y], "mail")]
     nodes[-3]["id"], nodes[-3]["position"] = "summary", [x0, y]
-    conn[prev] = {"main": [[{"node": "실행 요약 만들기", "type": "main", "index": 0}]]}
+    # 아침 메일은 07:00 KST에 발송(승인자 지시 2026-12-01) — 파이프라인은 06:00 시작 그대로, 끝나면 07:00까지 대기.
+    #   07:00이 이미 지났으면(지연 실행·수동 실행) 바로 진행.
+    nodes.append({"parameters": {"resume": "specificTime",
+                                 "dateTime": "={{ $now.setZone('Asia/Seoul') < $now.setZone('Asia/Seoul')"
+                                             ".set({hour: 7, minute: 0, second: 0, millisecond: 0}) ? "
+                                             "$now.setZone('Asia/Seoul').set({hour: 7, minute: 0, second: 0, "
+                                             "millisecond: 0}).toISO() : $now.plus({seconds: 1}).toISO() }}"},
+                  "id": "wait0700", "name": "07:00까지 대기", "type": "n8n-nodes-base.wait", "typeVersion": 1.1,
+                  "webhookId": "nexus-wait-0700", "position": [x0 - 260, y]})
+    conn[prev] = {"main": [[{"node": "07:00까지 대기", "type": "main", "index": 0}]]}
+    conn["07:00까지 대기"] = {"main": [[{"node": "실행 요약 만들기", "type": "main", "index": 0}]]}
     conn["실행 요약 만들기"] = {"main": [[{"node": "요약 읽기", "type": "main", "index": 0}]]}
     conn["요약 읽기"] = {"main": [[{"node": "요약 메일 보내기", "type": "main", "index": 0}]]}
     return {"id": wf_id, "name": name, "nodes": nodes, "connections": conn, "active": False,
