@@ -577,7 +577,9 @@ def fetch_weather_anomalies() -> pd.DataFrame:
         return pd.DataFrame()
 
     rows = []
-    today = date.today().isoformat()
+    # 관측 일자는 UTC — 컨테이너가 KST라 06시 실행 때 date.today()가 UTC보다 하루 앞서 품질 점검의
+    # '미래 날짜' 검사에 걸렸음(2026-12-02·03 아침 런, TEMP_* 3행). 응답의 관측 시각(dt)을 우선 사용.
+    today = _utc_today().isoformat()
     for location, coords in ORIGIN_COORDS.items():
         try:
             data = _fetch("https://api.openweathermap.org/data/2.5/weather", {
@@ -585,7 +587,8 @@ def fetch_weather_anomalies() -> pd.DataFrame:
                 "appid": api_key, "units": "metric",
             }).json()
             rows.append({
-                "price_date":     today,
+                "price_date":     (datetime.fromtimestamp(data["dt"], timezone.utc).date().isoformat()
+                                   if data.get("dt") else today),
                 "source_name":    "OpenWeatherMap",
                 "region_code":    location,
                 "country":        location.split("_")[0],
