@@ -77,3 +77,37 @@ Every step is behind an environment flag (`NEXUS_LIMITER=0`) or a separate n8n n
 | 12-01 | Collect | KOSIS returned values without dates; item table rejected | Field list sent with literal "+" (encoded %2B); item table needs a second classification level; 40,000-cell limit | Fixed (spaces, objL2, 5-year windows) |
 | 12-01 | Collect | NASA FIRMS calls failed with a valid key | FIRMS rejects the "country" endpoint; "area" works | Fixed (country bounding boxes) |
 | 12-01 | Collect | PortWatch 400 failed the whole Collect step | IMF server bug raised as an exception | Fixed (warning, data kept) |
+
+## 9. Result after rollout (2026-12-03, commit 4010e88)
+
+Approved 12-03 ("try it first; if the problem comes back, identify and organize alternatives"). The limiter went
+live the same day; I re-ran the affected collectors once on the server in the afternoon.
+
+| Source | Before (5 runs since 11-24) | After (12-03 afternoon) | Verdict |
+|---|---|---|---|
+| GDELT (GeoIntel + digest) | 429 on 3-5 of 5 queries | 0 of 5 answered: 429 even on the first request after an 8 s pause, plus connect timeouts | Not a spacing problem. GDELT refuses our server's address ("one request every 5 seconds or switch to our ngram datasets"). Alternatives below. |
+| USDA ARMS | read timeout, 5 of 5 | read timeout after 60 s and 3 retries | Server-side slowness. Alternatives below. |
+| EIA Brent | 503/timeout, 3 of 5 | 503 again | Covered: FRED DCOILBRENTEU now collected (4,280 rows, actual first-release dates) |
+| USDA NASS | timeout, 1 of 5 | no error | Fixed |
+| FAOSTAT | 521, 5 of 5 | 521 | FAO outage; annual data, last good file stays in use |
+| Trading Economics | 401, 5 of 5 | not called (switched off, `TE_API_ENABLED=1` to re-enable) | Replaced by monthly Excel uploads + FRED swaps |
+| Circuit breaker | none | a host failing on 3 or more separate days is skipped for the rest of that day and listed in the morning email | Live |
+
+Run times: GeoIntel 390 s (mostly GDELT waits), production 50 s, WASDE+ARMS 331 s.
+
+### Alternatives for the two sources that still fail
+
+GDELT (the DOC API rejects the server's address):
+1. **GDELT raw file feed** (`data.gdeltproject.org/gdeltv2/`, reachable from the server today). Every 15 minutes GDELT
+   publishes an events file (~90 KB) and a GKG file (~5 MB). Download the day's GKG files once, filter locally on themes
+   and source URLs (soybean, palm oil, biodiesel, export tax, port strike). Free, no rate limit, same daily count
+   as today's index. Cost: about 0.5 GB download and a few minutes of CPU per day. Recommended.
+2. **One combined query** instead of five (OR of the five phrases). Cuts calls 5x but does not help while the address
+   is refused.
+3. **Drop the GDELT component.** The RSS transport and the daily digest already cover the same news; the GeoIntel
+   composite would then use USGS, NOAA and FIRMS only (weights re-normalised).
+
+USDA ARMS (annual crop-cost survey):
+1. Call it once a week instead of daily, with a carry-forward of the last good file in the mart so a skipped day
+   does not drop rows (the mart uses the latest file per family). Recommended.
+2. Annual manual download from the ERS ARMS page into `data/raw/USDA/ARMS/` (one file a year).
