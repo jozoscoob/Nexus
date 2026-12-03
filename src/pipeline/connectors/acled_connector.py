@@ -57,6 +57,9 @@ def _fetch(token: str, countries: list[str], start: date, end: date) -> list[dic
     while True:
         r = httpx.get(READ_URL, params={**params, "page": page}, timeout=60,
                       headers={"Authorization": f"Bearer {token}"})
+        if r.status_code == 403:   # 로그인은 되지만 계정에 API 데이터 접근 권한이 없음(2026-12-03 실측)
+            raise PermissionError("[경고] ACLED 데이터 접근 거부(403 Access denied) — 로그인은 성공. "
+                                  "myACLED 계정의 API 데이터 접근 등급 확인 필요(승인자 조치)")
         r.raise_for_status()
         data = r.json().get("data", [])
         rows += data
@@ -78,7 +81,11 @@ def run() -> None:
     end = date.today()
     frames = []
     for region, countries in REGIONS.items():
-        ev = pd.DataFrame(_fetch(token, countries, start, end))
+        try:
+            ev = pd.DataFrame(_fetch(token, countries, start, end))
+        except PermissionError as e:
+            print(e)   # 권한 문제는 전 지역 공통 — 수집 단계를 실패시키지 않고 종료
+            return
         if ev.empty:
             print(f"[정보] ACLED {region}: {start}~{end} 사건 0건")
             continue
