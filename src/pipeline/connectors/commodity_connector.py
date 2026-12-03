@@ -495,6 +495,9 @@ def fetch_cpo_te() -> pd.DataFrame:
     TRADING_ECONOMICS_API_KEY 등록 시 FRED 프록시 대신 사용.
     A-150: 자기발견 REST 히스토리 우선 → te_connector/SDK 추측 체인 폴백.
     """
+    if os.environ.get("TE_API_ENABLED") != "1":
+        print("[정보] CPO: TE API 호출 안 함(승인자 결정 2026-12-03 — Standard 웹 플랜엔 API 없음, 월별 Excel 업로드·무료 대체로 운영. 재개: TE_API_ENABLED=1) — FRED PPOILUSDM(IMF)·TE 월별 Excel로 대체")
+        return pd.DataFrame()
     te_key = os.environ.get("TRADING_ECONOMICS_API_KEY", "").strip()
     if not te_key:
         return pd.DataFrame()

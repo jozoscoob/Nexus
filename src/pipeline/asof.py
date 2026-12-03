@@ -179,6 +179,11 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
                                   "반영 1~2영업일 → 익월 10일. 5년 주기 기준연도 개편 시 소급 재계산"),
     "PPOILUSDM": ReleaseRule("monthly_on_day", day=15,
                              note="World Bank Pink Sheet 계열 — 익월 중순"),
+    "PSOILUSDM": ReleaseRule("monthly_on_day", day=15, note="IMF 대두유 — PPOILUSDM과 같은 주기"),
+    "PROILUSDM": ReleaseRule("monthly_on_day", day=15, note="IMF 유채유 — PPOILUSDM과 같은 주기"),
+    "PSUNOUSDM": ReleaseRule("monthly_on_day", day=15, note="IMF 해바라기유 — PPOILUSDM과 같은 주기"),
+    "DCOIL":     ReleaseRule("immediate", lag_days=1,
+                             note="FRED Brent·WTI 현물 — 14:30 ET 확정으로 ZL 마감(14:20) 이후라 1일 지연(M-013)"),
 
     # ── 에너지 ─────────────────────────────────────────────────────────────
     "BRENT":     ReleaseRule("immediate", lag_days=1, note="EIA 일별 현물 — 익영업일 반영"),

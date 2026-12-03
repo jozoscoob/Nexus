@@ -26,7 +26,7 @@
    "parameters": {
     "content": "## ① 수집",
     "height": 300,
-    "width": 1640,
+    "width": 1380,
     "color": 2
    },
    "id": "lane0",
@@ -95,38 +95,6 @@
   {
    "parameters": {
     "method": "POST",
-    "url": "http://runner:8000/run/te_update",
-    "sendHeaders": true,
-    "headerParameters": {
-     "parameters": [
-      {
-       "name": "X-Runner-Token",
-       "value": "={{ $env.RUNNER_TOKEN }}"
-      }
-     ]
-    },
-    "options": {
-     "timeout": 7200000,
-     "response": {
-      "response": {
-       "neverError": true,
-       "fullResponse": true
-      }
-     }
-    }
-   },
-   "id": "te_update_0",
-   "name": "TE 시세 갱신",
-   "type": "n8n-nodes-base.httpRequest",
-   "typeVersion": 4.2,
-   "position": [
-    880,
-    60
-   ]
-  },
-  {
-   "parameters": {
-    "method": "POST",
     "url": "http://runner:8000/run/digest",
     "sendHeaders": true,
     "headerParameters": {
@@ -152,7 +120,7 @@
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
    "position": [
-    1140,
+    880,
     60
    ]
   },
@@ -184,7 +152,7 @@
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
    "position": [
-    1400,
+    1140,
     60
    ]
   },
@@ -216,7 +184,7 @@
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
    "position": [
-    1660,
+    1400,
     60
    ]
   },
@@ -809,17 +777,6 @@
    ]
   },
   "무료 커넥터 수집": {
-   "main": [
-    [
-     {
-      "node": "TE 시세 갱신",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "TE 시세 갱신": {
    "main": [
     [
      {

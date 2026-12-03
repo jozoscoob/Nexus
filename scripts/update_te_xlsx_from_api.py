@@ -429,6 +429,9 @@ def run(dry_run: bool = False, only: set[str] | None = None, mode: str = "snapsh
         repair_gap: bool = False) -> list[dict]:
     if mode not in MODES:
         raise SystemExit(f"[오류] 알 수 없는 모드: {mode} — {MODES} 중 하나여야 함")
+    if os.environ.get("TE_API_ENABLED") != "1" and not dry_run:
+        print("[정보] TE API 호출 안 함(승인자 결정 2026-12-03 — Standard 웹 플랜엔 API 없음, 월별 Excel 업로드·무료 대체로 운영. 재개: TE_API_ENABLED=1)")
+        return []
     te_key = os.environ.get("TRADING_ECONOMICS_API_KEY", "").strip()
     if not te_key and not dry_run:
         raise SystemExit("[오류] TRADING_ECONOMICS_API_KEY 미설정 — GitHub Secrets 확인")

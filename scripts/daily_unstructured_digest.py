@@ -440,27 +440,23 @@ def _gdelt_get_json(params: dict) -> dict:
     """
     import httpx
 
-    for attempt in range(3):
-        try:
-            with httpx.Client(timeout=httpx.Timeout(60, connect=20)) as c:
-                r = c.get(GDELT_DOC_URL, params=params)
-            if r.status_code == 429:
-                if attempt < 2:
-                    print("[정보] GDELT 429 — 30초 대기 후 재시도")
-                    time.sleep(30)
-                    continue
-                print("[경고] GDELT 재시도 후에도 429 — 건너뜀")
-                return {}
-            r.raise_for_status()
-            data = r.json()
-            return data if isinstance(data, dict) else {}
-        except (httpx.HTTPStatusError, httpx.RequestError, ValueError) as e:
-            if attempt < 2:
-                wait = 10 * (attempt + 1)
-                print(f"[정보] GDELT 오류({type(e).__name__}) — {wait}s 후 재시도")
-                time.sleep(wait)
-                continue
-            print(f"[경고] GDELT 3회 실패: {type(e).__name__}")
+    import sys as _sys
+    from pathlib import Path as _P
+    _sys.path.insert(0, str(_P(__file__).resolve().parents[1]))
+    from src.pipeline.http_limits import CircuitOpen, limited_get   # 2026-12-03 공용 리미터(GeoIntel과 간격 공유)
+
+    try:
+        r = limited_get(GDELT_DOC_URL, params=params, label="GDELT(다이제스트)")
+        if r.status_code == 429:
+            print("[경고] GDELT 재시도 후에도 429 — 건너뜀")
+            return {}
+        r.raise_for_status()
+        data = r.json()
+        return data if isinstance(data, dict) else {}
+    except CircuitOpen as e:
+        print(e)
+    except (httpx.HTTPStatusError, httpx.RequestError, ValueError) as e:
+        print(f"[경고] GDELT 재시도 후 실패: {type(e).__name__}")
     return {}
 
 

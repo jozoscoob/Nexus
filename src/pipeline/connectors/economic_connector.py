@@ -30,7 +30,7 @@ BOK_BASE  = "https://ecos.bok.or.kr/api/StatisticSearch"
 OUTPUT_DIR = "data/raw"
 # 개정되지 않는 일별 시장 지표 — 최초 발표본(ALFRED) 요청이 무의미하고, VIXCLS는 vintage가 3,980개라
 # output_type=4 상한(2,000)을 넘어 매일 400을 받았다(2026-11-26 확인). 표준 요청으로 바로 받는다.
-FRED_NO_VINTAGE = {"VIXCLS"}
+FRED_NO_VINTAGE = {"VIXCLS", "DCOILBRENTEU", "DCOILWTICO"}
 FRED_UNITS = {
     "FEDFUNDS": "%",
     "CPIAUCSL": "index (1982–1984=100)",
@@ -39,6 +39,12 @@ FRED_UNITS = {
     "DEXCHUS": "CNY/USD",
     "DEXMAUS": "MYR/USD",
     "VIXCLS": "index",
+    # TE API 대체(승인자 결정 2026-12-03) — 무료 FRED 계열
+    "DCOILBRENTEU": "USD/bbl",
+    "DCOILWTICO": "USD/bbl",
+    "PSOILUSDM": "USD/MT",      # IMF 대두유
+    "PROILUSDM": "USD/MT",      # IMF 유채유
+    "PSUNOUSDM": "USD/MT",      # IMF 해바라기유
 }
 
 
@@ -254,6 +260,7 @@ def fetch_bok_krw_usd(start: str, end: str) -> pd.DataFrame:
     df["value"] = pd.to_numeric(df["value"], errors="coerce")
     df["source_name"] = "BOK_ECOS"
     df["indicator_code"] = "KRW_USD"
+    df["unit"] = "KRW/USD"
     return df.dropna(subset=["value"])
 
 
@@ -369,6 +376,9 @@ def fetch_kosis_cpi_korea(start_yyyymm: str = "201001") -> pd.DataFrame:
                     "source_name":    "KOSIS/국가데이터처",
                     "tbl_id":         tbl["tblId"],
                     "class_name":     cls_name,
+                    # Codex 12-03-D2: 단위 공란 96,865행(대부분 KOSIS) — 원천 단위명, 없으면 기준연도 지수
+                    "unit":           str(rec.get("UNIT_NM_ENG") or rec.get("UNIT_NM") or "").strip()
+                                      or "index (2020=100)",
                 })
             n_parsed = len(all_rows) - n_before
             print(f"[정보] KOSIS {tbl['tblId']} ({tbl['label']}): 수신 {len(records)}건 → 적재 {n_parsed}건")
@@ -428,6 +438,8 @@ def run(start_date: str | None = None, end_date: str | None = None) -> None:
         _safe(fetch_fred_series, "DEXMAUS", start, end, label="FRED DEXMAUS (MYR/USD)"),
         # ── 시장 리스크 ────────────────────────────────────────────────────────
         _safe(fetch_fred_series, "VIXCLS",  start, end, label="FRED VIXCLS"),
+        *[_safe(fetch_fred_series, s, start, end, label=f"FRED {s} (TE 대체)")
+          for s in ("DCOILBRENTEU", "DCOILWTICO", "PSOILUSDM", "PROILUSDM", "PSUNOUSDM")],
         # ── 한국 수입 통계 (KOSIS — 연결 확인만; 실 데이터는 data.go.kr 전환 예정) ──
         _safe(fetch_kosis_cpi_korea, label="KOSIS CPI_KOREA (DT_1J22003)"),
     ]

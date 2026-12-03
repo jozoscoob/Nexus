@@ -27,6 +27,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.http_limits import CircuitOpen, limited_get  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 PERPLEXITY_MODEL = "sonar-pro"  # MEMORY L-007
@@ -51,17 +52,13 @@ NASA_POWER   = "https://power.larc.nasa.gov/api/temporal/monthly/point"
 
 
 def _get(url: str, params: dict | None = None, max_retries: int = 4) -> httpx.Response:
-    delay = 2
-    for attempt in range(max_retries):
-        try:
-            r = httpx.get(url, params=params or {}, timeout=60)
-            r.raise_for_status()
-            return r
-        except (httpx.HTTPStatusError, httpx.RequestError) as e:
-            if attempt == max_retries - 1:
-                raise RuntimeError(f"[오류] API 호출 실패 ({url}): {e}") from e
-            time.sleep(delay)
-            delay *= 2
+    """2026-12-03: 공용 리미터(재시도·타임아웃 분리·연속 실패 차단)로 교체 — max_retries는 하위 호환용."""
+    try:
+        r = limited_get(url, params=params or {})
+        r.raise_for_status()
+        return r
+    except (httpx.HTTPStatusError, httpx.RequestError, CircuitOpen) as e:
+        raise RuntimeError(f"[오류] API 호출 실패 ({url.split('?')[0]}): {e}") from e
 
 
 def fetch_usda_nass_soybeans(year: int | None = None) -> pd.DataFrame:

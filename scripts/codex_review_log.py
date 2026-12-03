@@ -73,6 +73,7 @@ def summarize() -> None:
     pend = json.loads(pend_p.read_text(encoding="utf-8"))
     done, out_dir = pend.get("done", {}), WORK / "out" / "summarize"
     summ, saved = [], 0
+    DAY_DIR.mkdir(parents=True, exist_ok=True)
     for item in pend.get("todo", []):
         md = out_dir / (Path(item["text_file"]).stem + ".md")
         pdf = ROOT / item["pdf"]
@@ -83,6 +84,7 @@ def summarize() -> None:
         dst_dir.mkdir(parents=True, exist_ok=True)
         dst = dst_dir / f"{pdf.stem}.codex.md"
         shutil.copy2(md, dst)
+        shutil.copy2(md, DAY_DIR / f"doc_summary_{pdf.stem}.md")   # Drive 'Codex 검토' 날짜 폴더에서 바로 읽도록
         done[item["pdf"]] = item["sha256"]
         saved += 1
         summ.append(f"- {item['pdf']} → {dst.relative_to(ROOT)}")

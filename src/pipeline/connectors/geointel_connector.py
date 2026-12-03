@@ -39,6 +39,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.http_limits import CircuitOpen, limited_get  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 
@@ -243,39 +244,27 @@ def fetch_gdelt_sbo_events() -> pd.DataFrame:
     rows = []
     query_counts: list[tuple[str, int]] = []
     for i, query in enumerate(GDELT_QUERIES):
-        if i > 0:
-            time.sleep(6)   # 쿼리 간 최소 간격 (GDELT 레이트리밋 회피)
         params = {
             "query": query, "mode": "artlist",
             "maxrecords": "5", "format": "json", "timespan": "1d",
         }
-        for attempt in range(3):
-            try:
-                # 매 시도 새 클라이언트 — SSL 핸드셰이크 타임아웃 시 커넥션 재사용 방지
-                with httpx.Client(timeout=httpx.Timeout(60, connect=20)) as _c:
-                    r = _c.get(GDELT_URL, params=params)
-                if r.status_code == 429:
-                    if attempt < 2:
-                        print(f"[정보] GDELT 429 ('{query[:30]}') — 30초 대기 후 재시도")
-                        time.sleep(30)
-                        continue
-                    print(f"[경고] GDELT '{query[:30]}' 재시도 후에도 429 — 건너뜀")
-                    break
-                r.raise_for_status()
-                body = r.json()
-                articles = body.get("articles") if isinstance(body, dict) else None
-                if not isinstance(articles, list):
-                    raise ValueError("GDELT articles 형식 오류")
-                query_counts.append((query[:40], len(articles)))
-                break
-            except (httpx.HTTPStatusError, httpx.RequestError, ValueError) as e:
-                if attempt < 2:
-                    wait = 10 * (attempt + 1)
-                    print(f"[정보] GDELT '{query[:30]}' 오류({type(e).__name__}) — {wait}s 후 재시도")
-                    time.sleep(wait)
-                    continue
-                print(f"[경고] GDELT '{query[:30]}' 3회 실패: {e}")
-                break
+        # 2026-12-03: 공용 리미터 — 다이제스트와 6초 간격 공유·Retry-After 존중·연결/읽기 타임아웃 분리
+        try:
+            r = limited_get(GDELT_URL, params=params, label=f"GDELT '{query[:30]}'")
+            if r.status_code == 429:
+                print(f"[경고] GDELT '{query[:30]}' 재시도 후에도 429 — 건너뜀")
+                continue
+            r.raise_for_status()
+            body = r.json()
+            articles = body.get("articles") if isinstance(body, dict) else None
+            if not isinstance(articles, list):
+                raise ValueError("GDELT articles 형식 오류")
+            query_counts.append((query[:40], len(articles)))
+        except CircuitOpen as e:
+            print(e)
+            break
+        except (httpx.HTTPStatusError, httpx.RequestError, ValueError) as e:
+            print(f"[경고] GDELT '{query[:30]}' 재시도 후 실패: {type(e).__name__}")
     if len(query_counts) != len(GDELT_QUERIES):
         print(f"[경고] GDELT 응답 확인 {len(query_counts)}/{len(GDELT_QUERIES)}개 — 일 합산 보류")
         return pd.DataFrame()

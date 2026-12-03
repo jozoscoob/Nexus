@@ -205,6 +205,9 @@ def fetch_bdi_te(start_date: str | None = None, end_date: str | None = None) -> 
     REST: GET https://api.tradingeconomics.com/markets/historical/{symbol}
     파라미터: c={api_key}&d1={start}&d2={end}&f=json
     """
+    if os.environ.get("TE_API_ENABLED") != "1":
+        print("[정보] BDI: TE API 호출 안 함(승인자 결정 2026-12-03 — Standard 웹 플랜엔 API 없음, 월별 Excel 업로드·무료 대체로 운영. 재개: TE_API_ENABLED=1) — TE 월별 Excel·stooq로 대체")
+        return pd.DataFrame()
     te_key = os.environ.get("TRADING_ECONOMICS_API_KEY", "").strip()
     if not te_key:
         print("[정보] TRADING_ECONOMICS_API_KEY 미등록 — BDI TE REST 수집 건너뜀")

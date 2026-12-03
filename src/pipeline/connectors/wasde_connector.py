@@ -28,6 +28,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.http_limits import CircuitOpen, limited_get  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 # USDA FAS OpenData PSD API (2025 신규 엔드포인트)
@@ -94,7 +95,7 @@ def _fetch_arms(params: dict, api_key: str = "", max_retries: int = 4) -> list |
         try:
             # A-246: api.ers 302 리다이렉트를 따라가지 않으면 리다이렉트 본문을 JSON으로
             #        해석하다 예외 → 상위에서 '수집 실패'로 삼켜져 조용히 0건이 됐다.
-            r = httpx.get(ARMS_BASE, params=params, timeout=30, follow_redirects=True)
+            r = limited_get(ARMS_BASE, params=params, label="USDA ARMS", follow_redirects=True)
             # A-080: ARMS 404 = 리포트/카테고리 조합 미존재(서비스 정상) → 치명 오류 아님.
             #        생산비용은 분석 보조 지표이므로 경고 후 빈 결과 반환.
             if r.status_code == 404:
@@ -102,6 +103,9 @@ def _fetch_arms(params: dict, api_key: str = "", max_retries: int = 4) -> list |
                 return []
             r.raise_for_status()
             return r.json()
+        except CircuitOpen as e:          # 연속 실패 — 오늘은 건너뜀(연간 지표라 영향 작음)
+            print(e)
+            return []
         except (httpx.HTTPStatusError, httpx.RequestError) as e:
             if attempt == max_retries - 1:
                 raise RuntimeError(f"[오류] USDA ARMS API 호출 실패: {e}") from e

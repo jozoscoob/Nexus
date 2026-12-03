@@ -23,7 +23,7 @@ OPS = ROOT / "reports" / "ops"
 PIPE = ROOT / "reports" / "pipeline"
 QUEUE = ROOT / "codex_work" / "queue" / "pending.json"
 
-JOB_NAME = {"collect_free": "Collect", "te_update": "TE prices", "digest": "News digest",
+JOB_NAME = {"collect_free": "Collect", "te_update": "TE prices", "codex_summarize": "Codex PDF summaries", "digest": "News digest",
             "codex_verify_semantic": "Codex semantic review", "manual_parsers": "Manual uploads",
             "mart_build": "Mart build", "vault_export": "Vault view", "quality": "Quality check",
             "codex_verify_data": "Codex data check", "band_compare": "Range methods", "baseline": "Baseline",
@@ -158,6 +158,14 @@ def build(res: dict[str, dict], today: date) -> dict:
         L.append("Skipped sources (the run continued without them):")
         for src, fix in skipped:
             L.append(f"- {src}. {fix}")
+    health_p = ROOT / "data" / "raw" / "http_health.json"   # src/pipeline/http_limits.py 회로 차단 상태
+    down = [(h, v) for h, v in (json.loads(health_p.read_text(encoding="utf-8")).items() if health_p.is_file() else [])
+            if len(v.get("fail_days", [])) >= 3]
+    if down:
+        L.append("Sources down for 3 or more runs (calls paused for the rest of each day; retried the next morning):")
+        for h, v in down:
+            L.append(f"- {h}: failing since {v['fail_days'][0]} ({len(v['fail_days'])} runs), last good "
+                     f"{v.get('last_ok') or 'never recorded'}, last error {v.get('last_error') or 'unknown'}.")
     L.append("")
 
     # 2. Codex review
@@ -182,6 +190,10 @@ def build(res: dict[str, dict], today: date) -> dict:
         sem = sum(p.get("count", 0) for p in props if p.get("kind") == "semantic")
         if sem:
             L.append(f"The semantic review made {sem} proposals for the dictionary and causal chains.")
+    rv = OPS / f"drive_links_review_{today:%Y-%m-%d}.json"   # 승인 필요·불명확 항목 날짜 폴더(2026-12-03)
+    if rv.is_file() and json.loads(rv.read_text(encoding="utf-8")).get("folder_url"):
+        L.append("Items needing your approval and points Codex could not establish are filed by date here: "
+                 + json.loads(rv.read_text(encoding="utf-8"))["folder_url"])
     pending = [x for x in json.loads(QUEUE.read_text(encoding="utf-8"))] if QUEUE.is_file() else []
     waiting = [x for x in pending if x.get("status") == "승인 대기"]
     if waiting:
