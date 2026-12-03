@@ -146,6 +146,10 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
     "PW_":       ReleaseRule("lag_days", lag_days=9,
                              note="IMF PortWatch 해협 통과 척수: 주 1회 배치 갱신·4~7일 지연(실측 2026-11-19 최신 11-15) "
                                   "— 주 초 관측분이 다음 배치까지 밀리는 최악 지연 보수 적용"),
+    "ACLED_":    ReleaseRule("lag_days", lag_days=10,
+                             note="ACLED 주별 집계(주 시작일 기준) — 주간 갱신·보강 지연을 보수 적용(2026-12-01)"),
+    "AIS_":      ReleaseRule("immediate", lag_days=1,
+                             note="AISstream 상시 수신 일별 집계(UTC 일자) — 하루가 끝난 뒤 사용(2026-12-01)"),
     "MARALERT_": ReleaseRule("immediate", lag_days=1,
                              note="해사 보안 경보 보도 건수(UKMTO·JMIC·MARAD·NGA) — 수집이 장 마감 이후라 GDELT와 같은 사유로 1일 지연"),
     "BCAA":      ReleaseRule("immediate"),
@@ -175,6 +179,11 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
                                   "반영 1~2영업일 → 익월 10일. 5년 주기 기준연도 개편 시 소급 재계산"),
     "PPOILUSDM": ReleaseRule("monthly_on_day", day=15,
                              note="World Bank Pink Sheet 계열 — 익월 중순"),
+    "PSOILUSDM": ReleaseRule("monthly_on_day", day=15, note="IMF 대두유 — PPOILUSDM과 같은 주기"),
+    "PROILUSDM": ReleaseRule("monthly_on_day", day=15, note="IMF 유채유 — PPOILUSDM과 같은 주기"),
+    "PSUNOUSDM": ReleaseRule("monthly_on_day", day=15, note="IMF 해바라기유 — PPOILUSDM과 같은 주기"),
+    "DCOIL":     ReleaseRule("immediate", lag_days=1,
+                             note="FRED Brent·WTI 현물 — 14:30 ET 확정으로 ZL 마감(14:20) 이후라 1일 지연(M-013)"),
 
     # ── 에너지 ─────────────────────────────────────────────────────────────
     "BRENT":     ReleaseRule("immediate", lag_days=1, note="EIA 일별 현물 — 익영업일 반영"),
@@ -216,8 +225,10 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
     "shortwave_":      ReleaseRule("lag_days", lag_days=6, note="동일(ERA5-Land)"),
     "et0_":            ReleaseRule("lag_days", lag_days=6, note="동일(ERA5-Land)"),
     "sunshine_":       ReleaseRule("lag_days", lag_days=6, note="동일(ERA5-Land)"),
-    "NASA_POWER_":     ReleaseRule("lag_days", lag_days=7,
-                                   note="NASA POWER — 위성 처리 지연 약 1주"),
+    # 2026-12-01: 보유 NASA POWER는 전부 월 집계(price_date=월초). 구 규칙 lag_days=7은 월초+7일로
+    #   월이 끝나기 전에 가용 처리했다(Codex 지적 11-28-D1·D2, 12-01-D1·D2) → 월 종료 후 8일
+    "NASA_POWER":      ReleaseRule("monthly_on_day", day=8,
+                                   note="NASA POWER 월 집계 — 대상월 종료 후 약 1주(위성 처리 지연)"),
     "USDM_":           ReleaseRule("lag_days", lag_days=5,
                                    note="US Drought Monitor — 화요일 관측, 목요일 08:30 ET 공개"),
     # 2026-09-13: 산지 예보 층(Open-Meteo forecast, FCST_{var}_{region}). event_time=유효일(미래)
@@ -237,6 +248,8 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
                              note="복합 위험 지수(USGS·NOAA·GDELT·FIRMS 합성) — 구성 요소가 "
                                   "마감 후 수집분을 포함 → 1일 지연"),
     "FIRMS_":    ReleaseRule("immediate", lag_days=1, note="NASA FIRMS — 동일 사유"),
+    "NOAA_WEATHER_ALERT_": ReleaseRule("immediate", lag_days=1,
+                                       note="GeoIntel NOAA 경보 스냅샷 — 익일 사용"),
 
     # ── 비정형 파생: 문서 발행일이 곧 이용 가능 시점 ────────────────────────
     "UNSTR_":    ReleaseRule("monthly_on_day", day=20,
@@ -494,7 +507,10 @@ def leak_inversions(df: pd.DataFrame) -> "pd.Series":
     inv = av < ev
     if "ingested_at" in df.columns:
         ing = pd.to_datetime(df["ingested_at"], utc=True, errors="coerce").dt.tz_localize(None)
-        inv &= ~(ev > ing)   # 전망 라벨: 역전이 정상 — 누수 판정에서 제외
+        forecast = ev > ing   # 전망 라벨: 역전이 정상 — 누수 판정에서 제외
+        if "source_name" in df.columns:   # GeoIntel은 전망이 아닌 스냅샷 — 역전은 결함으로 판정(B1)
+            forecast &= ~df["source_name"].eq("GeoIntel").fillna(False)
+        inv &= ~forecast
     return inv.fillna(False)
 
 

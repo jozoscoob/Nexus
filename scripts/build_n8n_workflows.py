@@ -149,13 +149,15 @@ def email_node(name: str, pos: list[int], nid: str) -> dict:
 
 
 LANES = [  # (제목, 스티키 색, [(작업, 노드명)])
-    ("① 수집", 2, [("collect_free", "무료 커넥터 수집"), ("te_update", "TE 시세 갱신"),
-                  ("digest", "비정형 다이제스트(RSS·뉴스)"), ("codex_verify_semantic", "Codex 시맨틱·온톨로지 검토")]),
+    ("① 수집", 2, [("collect_free", "무료 커넥터 수집"),   # te_update 제외 — TE API 미사용(승인자 결정 2026-12-03)
+                  ("digest", "비정형 다이제스트(RSS·뉴스)"), ("codex_verify_semantic", "Codex 시맨틱·온톨로지 검토"),
+                  ("codex_summarize", "Codex 신규 PDF 요약(RFQ 스킬)")]),
     ("② 정제", 3, [("manual_parsers", "수동 업로드 파서"), ("mart_build", "마트 생성(시점 정합)"),
                   ("vault_export", "Obsidian 볼트 보기")]),
     ("③ 품질 점검", 5, [("quality", "준비도·as-of·시맨틱·테스트"), ("codex_verify_data", "Codex 데이터 검증(요약 통계)")]),
     ("④ 분석·평가", 4, [("band_compare", "참고 범위 방식 비교"), ("baseline", "기준선 성적표"), ("g1_report", "G1 보고서"),
-                     ("g2_preview", "G2 화면"), ("run_report", "실행 보고·터미널")]),
+                     ("g2_preview", "G2 화면"), ("run_report", "실행 보고·터미널"),
+                     ("drive_upload", "Google Drive 보고서 저장")]),
 ]
 
 
@@ -197,7 +199,17 @@ def pipeline(wf_id: str, name: str, cron: str, cron_label: str) -> dict:
                "typeVersion": 2, "position": [x0 + 260, y]},
               email_node("요약 메일 보내기", [x0 + 520, y], "mail")]
     nodes[-3]["id"], nodes[-3]["position"] = "summary", [x0, y]
-    conn[prev] = {"main": [[{"node": "실행 요약 만들기", "type": "main", "index": 0}]]}
+    # 아침 메일은 07:00 KST에 발송(승인자 지시 2026-12-01) — 파이프라인은 06:00 시작 그대로, 끝나면 07:00까지 대기.
+    #   07:00이 이미 지났으면(지연 실행·수동 실행) 바로 진행.
+    nodes.append({"parameters": {"resume": "specificTime",
+                                 "dateTime": "={{ $now.setZone('Asia/Seoul') < $now.setZone('Asia/Seoul')"
+                                             ".set({hour: 7, minute: 0, second: 0, millisecond: 0}) ? "
+                                             "$now.setZone('Asia/Seoul').set({hour: 7, minute: 0, second: 0, "
+                                             "millisecond: 0}).toISO() : $now.plus({seconds: 1}).toISO() }}"},
+                  "id": "wait0700", "name": "07:00까지 대기", "type": "n8n-nodes-base.wait", "typeVersion": 1.1,
+                  "webhookId": "nexus-wait-0700", "position": [x0 - 260, y]})
+    conn[prev] = {"main": [[{"node": "07:00까지 대기", "type": "main", "index": 0}]]}
+    conn["07:00까지 대기"] = {"main": [[{"node": "실행 요약 만들기", "type": "main", "index": 0}]]}
     conn["실행 요약 만들기"] = {"main": [[{"node": "요약 읽기", "type": "main", "index": 0}]]}
     conn["요약 읽기"] = {"main": [[{"node": "요약 메일 보내기", "type": "main", "index": 0}]]}
     return {"id": wf_id, "name": name, "nodes": nodes, "connections": conn, "active": False,

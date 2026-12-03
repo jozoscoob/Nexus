@@ -48,6 +48,22 @@ COUNTRY_CODES = {
 }
 
 
+
+def drop_unreleased_tail(df: pd.DataFrame, value_col: str = "value", date_col: str = "price_date") -> pd.DataFrame:
+    """파일 전체에서 값이 전부 0인 **마지막 달들**은 '선적 없음'이 아니라 '아직 미발표'(양식에 0이 미리 채워짐).
+    마지막 비영(非零) 달 이후의 전부-0 달만 제거한다 — 중간의 실제 0(무역 부재)은 보존(A-086)."""
+    if df.empty:
+        return df
+    month = pd.to_datetime(df[date_col]).dt.to_period("M")
+    tot = df[value_col].abs().groupby(month).sum()
+    nonzero = tot[tot > 0]
+    if nonzero.empty:
+        return df
+    tail = tot.index[tot.index > nonzero.index.max()]
+    if len(tail):
+        print(f"    [제외] 미발표(전부 0) 꼬리 월 {', '.join(str(m) for m in tail)} — {int(month.isin(tail).sum())}건")
+    return df[~month.isin(tail)].reset_index(drop=True)
+
 def _hs_from_path(path: Path) -> tuple[str, int, str, str]:
     """경로 → (hs_code, hs_level, commodity_folder, use_label)."""
     parts = path.relative_to(GW_ROOT).parts[:-1]
@@ -203,6 +219,7 @@ def run(today: date | None = None) -> pd.DataFrame:
     out["ingested_at"] = pd.Timestamp.now("UTC")
     out = attach_asof(out, source="CUSTOMS_")
     OUT.parent.mkdir(parents=True, exist_ok=True)
+    out = drop_unreleased_tail(out)
     out.to_parquet(OUT, index=False)
 
     # 요약

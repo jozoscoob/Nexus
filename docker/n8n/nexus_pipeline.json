@@ -95,38 +95,6 @@
   {
    "parameters": {
     "method": "POST",
-    "url": "http://runner:8000/run/te_update",
-    "sendHeaders": true,
-    "headerParameters": {
-     "parameters": [
-      {
-       "name": "X-Runner-Token",
-       "value": "={{ $env.RUNNER_TOKEN }}"
-      }
-     ]
-    },
-    "options": {
-     "timeout": 7200000,
-     "response": {
-      "response": {
-       "neverError": true,
-       "fullResponse": true
-      }
-     }
-    }
-   },
-   "id": "te_update_0",
-   "name": "TE 시세 갱신",
-   "type": "n8n-nodes-base.httpRequest",
-   "typeVersion": 4.2,
-   "position": [
-    880,
-    60
-   ]
-  },
-  {
-   "parameters": {
-    "method": "POST",
     "url": "http://runner:8000/run/digest",
     "sendHeaders": true,
     "headerParameters": {
@@ -152,7 +120,7 @@
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
    "position": [
-    1140,
+    880,
     60
    ]
   },
@@ -181,6 +149,38 @@
    },
    "id": "codex_verify_semantic_0",
    "name": "Codex 시맨틱·온톨로지 검토",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1140,
+    60
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "http://runner:8000/run/codex_summarize",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "X-Runner-Token",
+       "value": "={{ $env.RUNNER_TOKEN }}"
+      }
+     ]
+    },
+    "options": {
+     "timeout": 7200000,
+     "response": {
+      "response": {
+       "neverError": true,
+       "fullResponse": true
+      }
+     }
+    }
+   },
+   "id": "codex_summarize_0",
+   "name": "Codex 신규 PDF 요약(RFQ 스킬)",
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
    "position": [
@@ -428,7 +428,7 @@
    "parameters": {
     "content": "## ④ 분석·평가",
     "height": 300,
-    "width": 1640,
+    "width": 1900,
     "color": 4
    },
    "id": "lane3",
@@ -625,6 +625,38 @@
   {
    "parameters": {
     "method": "POST",
+    "url": "http://runner:8000/run/drive_upload",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "X-Runner-Token",
+       "value": "={{ $env.RUNNER_TOKEN }}"
+      }
+     ]
+    },
+    "options": {
+     "timeout": 7200000,
+     "response": {
+      "response": {
+       "neverError": true,
+       "fullResponse": true
+      }
+     }
+    }
+   },
+   "id": "drive_upload_3",
+   "name": "Google Drive 보고서 저장",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1920,
+    1080
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
     "url": "http://runner:8000/run/pipeline_summary",
     "sendHeaders": true,
     "headerParameters": {
@@ -693,6 +725,21 @@
     }
    },
    "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "resume": "specificTime",
+    "dateTime": "={{ $now.setZone('Asia/Seoul') < $now.setZone('Asia/Seoul').set({hour: 7, minute: 0, second: 0, millisecond: 0}) ? $now.setZone('Asia/Seoul').set({hour: 7, minute: 0, second: 0, millisecond: 0}).toISO() : $now.plus({seconds: 1}).toISO() }}"
+   },
+   "id": "wait0700",
+   "name": "07:00까지 대기",
+   "type": "n8n-nodes-base.wait",
+   "typeVersion": 1.1,
+   "webhookId": "nexus-wait-0700",
+   "position": [
+    100,
+    1420
+   ]
   }
  ],
  "connections": {
@@ -733,17 +780,6 @@
    "main": [
     [
      {
-      "node": "TE 시세 갱신",
-      "type": "main",
-      "index": 0
-     }
-    ]
-   ]
-  },
-  "TE 시세 갱신": {
-   "main": [
-    [
-     {
       "node": "비정형 다이제스트(RSS·뉴스)",
       "type": "main",
       "index": 0
@@ -762,6 +798,17 @@
     ]
    ]
   },
+  "Codex 시맨틱·온톨로지 검토": {
+   "main": [
+    [
+     {
+      "node": "Codex 신규 PDF 요약(RFQ 스킬)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
   "▶ ② 정제부터 실행": {
    "main": [
     [
@@ -773,7 +820,7 @@
     ]
    ]
   },
-  "Codex 시맨틱·온톨로지 검토": {
+  "Codex 신규 PDF 요약(RFQ 스킬)": {
    "main": [
     [
      {
@@ -939,6 +986,28 @@
    ]
   },
   "실행 보고·터미널": {
+   "main": [
+    [
+     {
+      "node": "Google Drive 보고서 저장",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Google Drive 보고서 저장": {
+   "main": [
+    [
+     {
+      "node": "07:00까지 대기",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "07:00까지 대기": {
    "main": [
     [
      {

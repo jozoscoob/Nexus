@@ -28,6 +28,24 @@ FRED_BASE = "https://api.stlouisfed.org/fred/series/observations"
 EIA_BASE  = "https://api.eia.gov/v2/petroleum/pri/spt/data/"
 BOK_BASE  = "https://ecos.bok.or.kr/api/StatisticSearch"
 OUTPUT_DIR = "data/raw"
+# 개정되지 않는 일별 시장 지표 — 최초 발표본(ALFRED) 요청이 무의미하고, VIXCLS는 vintage가 3,980개라
+# output_type=4 상한(2,000)을 넘어 매일 400을 받았다(2026-11-26 확인). 표준 요청으로 바로 받는다.
+FRED_NO_VINTAGE = {"VIXCLS", "DCOILBRENTEU", "DCOILWTICO"}
+FRED_UNITS = {
+    "FEDFUNDS": "%",
+    "CPIAUCSL": "index (1982–1984=100)",
+    "DEXKOUS": "KRW/USD",
+    "DEXBZUS": "BRL/USD",
+    "DEXCHUS": "CNY/USD",
+    "DEXMAUS": "MYR/USD",
+    "VIXCLS": "index",
+    # TE API 대체(승인자 결정 2026-12-03) — 무료 FRED 계열
+    "DCOILBRENTEU": "USD/bbl",
+    "DCOILWTICO": "USD/bbl",
+    "PSOILUSDM": "USD/MT",      # IMF 대두유
+    "PROILUSDM": "USD/MT",      # IMF 유채유
+    "PSUNOUSDM": "USD/MT",      # IMF 해바라기유
+}
 
 
 def _fetch(url: str, params: dict[str, Any], max_retries: int = 4) -> dict:
@@ -40,7 +58,28 @@ def _fetch(url: str, params: dict[str, Any], max_retries: int = 4) -> dict:
             r = httpx.Client(transport=_KR_TRANSPORT, timeout=60).get(url, params=params)
             if r.status_code == 400:
                 base = url.split("?")[0]
-                print(f"[경고] API 400 응답 ({base}): 시리즈 미존재 또는 파라미터 오류. 건너뜀.")
+                if base == FRED_BASE:
+                    try:
+                        error = r.json()
+                    except ValueError:
+                        error = {}
+                    message = str(error.get("error_message", "")).lower() if isinstance(error, dict) else ""
+                    if "maximum number of vintage dates" in message:
+                        reason = "vintage 수 상한 초과(개정 없는 계열이면 FRED_NO_VINTAGE에 등록)"
+                    elif "series does not exist" in message:
+                        reason = "계열 미존재"
+                    elif "api_key" in message or "api key" in message:
+                        reason = "API 키 관련"
+                    elif any(field in message for field in (
+                        "realtime_start", "realtime_end", "output_type", "observation_start", "observation_end"
+                    )):
+                        reason = "요청 기간 또는 빈티지 파라미터 관련"
+                    else:
+                        reason = "응답 사유 미분류"
+                    mode = "ALFRED" if "output_type" in params else "표준"
+                    print(f"[경고] FRED 400: 계열={params.get('series_id')}, 요청={mode}, 사유={reason}")
+                else:
+                    print(f"[경고] API 400 응답 ({base}): 요청 거절. 건너뜀.")
                 return {}
             r.raise_for_status()
             return r.json()
@@ -72,9 +111,11 @@ def fetch_fred_series(series_id: str, start: str, end: str) -> pd.DataFrame:
         "realtime_end": "9999-12-31",
         "output_type": "4",               # 4 = initial release only
     }
+    if series_id in FRED_NO_VINTAGE:
+        params = {k: v for k, v in params.items() if k not in ("realtime_start", "realtime_end", "output_type")}
     data = _fetch(FRED_BASE, params)
     obs = data.get("observations", [])
-    if not obs:
+    if not obs and "output_type" in params:
         # ALFRED 파라미터를 지원하지 않는 응답이면 표준 요청으로 폴백
         print(f"[정보] FRED {series_id}: ALFRED 응답 없음 — 표준 요청으로 재시도")
         data = _fetch(FRED_BASE, {k: v for k, v in params.items()
@@ -132,6 +173,7 @@ def fetch_fred_series(series_id: str, start: str, end: str) -> pd.DataFrame:
                     df = pd.concat([df2, df], ignore_index=True)
                     print(f"[정보] FRED {series_id}: 앞구간 {len(df2):,}건 병합 "
                           f"(총 {len(df):,}건)")
+    df["unit"] = FRED_UNITS.get(series_id, "")
     return df
 
 
@@ -166,6 +208,7 @@ def fetch_eia_brent(start: str, end: str) -> pd.DataFrame:
     df["value"] = pd.to_numeric(df["value"], errors="coerce")
     df["source_name"] = "EIA"
     df["indicator_code"] = "BRENT_USD_BBL"
+    df["unit"] = "USD/bbl"   # 병합 단계는 빈 단위만 채움 — 원천에서 명시(Codex 지적 11-28-D3·12-01-D5)
     return df.dropna(subset=["value"])
 
 
@@ -217,6 +260,7 @@ def fetch_bok_krw_usd(start: str, end: str) -> pd.DataFrame:
     df["value"] = pd.to_numeric(df["value"], errors="coerce")
     df["source_name"] = "BOK_ECOS"
     df["indicator_code"] = "KRW_USD"
+    df["unit"] = "KRW/USD"
     return df.dropna(subset=["value"])
 
 
@@ -255,29 +299,43 @@ def fetch_kosis_cpi_korea(start_yyyymm: str = "201001") -> pd.DataFrame:
     b64_key = _kosis_b64_key(api_key)
     end_yyyymm = date.today().strftime("%Y%m")
     # A-078: DT(관측값)가 outputFields에 없으면 레코드는 오지만 값 파싱이 전부 None → 0건 저장.
-    OUTPUT_FIELDS = "ORG_ID+TBL_ID+OBJ_ID+ITM_ID+OBJ_NM_ENG+NM_ENG+ITM_NM_ENG+UNIT_NM_ENG+PRD_SE+PRD_DE+DT+"
+    # 2026-12-01 실측: 필드 구분자는 공백(URL에서 '+')이어야 함 — 문자 '+'를 넣으면 %2B로 인코딩돼 DT 외 필드가 빠짐
+    #   (수신 22건·적재 0건의 원인). 품목성질별(DT_1J22002)은 분류가 2단계라 objL2도 필수(err 20 '필수요청변수 objL').
+    OUTPUT_FIELDS = "ORG_ID TBL_ID OBJ_ID ITM_ID OBJ_NM_ENG NM_ENG ITM_NM_ENG UNIT_NM_ENG PRD_SE PRD_DE DT"
 
-    # 수집 대상 테이블 (CPI 총지수 + 품목성질별). objL1은 테이블별 분류값.
+    # 수집 대상 테이블 (CPI 총지수 + 품목성질별). objL1·objL2는 테이블별 분류값.
     KOSIS_TABLES = [
-        {"tblId": "DT_1J22003", "objL1": "T10", "label": "CPI_KOREA_TOTAL"},
-        {"tblId": "DT_1J22002", "objL1": "ALL", "label": "CPI_KOREA_ITEM_CLASS"},
+        {"tblId": "DT_1J22003", "objL1": "T10", "objL2": "", "label": "CPI_KOREA_TOTAL"},
+        {"tblId": "DT_1J22002", "objL1": "ALL", "objL2": "ALL", "label": "CPI_KOREA_ITEM_CLASS"},
     ]
 
+    def _windows(tbl: dict) -> list[tuple[str, str]]:
+        """분류 전체(ALL) 테이블은 KOSIS 4만 셀 상한(err 31) 때문에 5년 창으로 나눠 요청."""
+        if tbl["objL1"] != "ALL":
+            return [(start_yyyymm, end_yyyymm)]
+        out, y = [], int(start_yyyymm[:4])
+        while y <= int(end_yyyymm[:4]):
+            a = f"{y}01" if y > int(start_yyyymm[:4]) else start_yyyymm
+            b = min(f"{y + 4}12", end_yyyymm)
+            out.append((a, b))
+            y += 5
+        return out
+
     all_rows: list[dict] = []
-    for tbl in KOSIS_TABLES:
+    for tbl, (w_start, w_end) in [(t, w) for t in KOSIS_TABLES for w in _windows(t)]:
         try:
             raw = _fetch("https://kosis.kr/openapi/Param/statisticsParameterData.do", {
                 "method":       "getList",
                 "apiKey":       b64_key,
-                "itmId":        "T+",
+                "itmId":        "T",
                 "objL1":        tbl["objL1"],
-                "objL2":        "", "objL3": "", "objL4": "",
+                "objL2":        tbl["objL2"], "objL3": "", "objL4": "",
                 "objL5":        "", "objL6": "", "objL7": "", "objL8": "",
                 "format":       "json",
                 "jsonVD":       "Y",
                 "prdSe":        "M",
-                "startPrdDe":   start_yyyymm,
-                "endPrdDe":     end_yyyymm,
+                "startPrdDe":   w_start,
+                "endPrdDe":     w_end,
                 "outputFields": OUTPUT_FIELDS,
                 "smblChk":      "N",
                 "orgId":        "101",
@@ -304,9 +362,13 @@ def fetch_kosis_cpi_korea(start_yyyymm: str = "201001") -> pd.DataFrame:
                 cls = next((str(rec[k]).strip() for k in
                             ("C1", "ITM_ID", "itm_id", "OBJ_ID", "obj_id")
                             if rec.get(k)), "")
-                code = f"{tbl['label']}_{cls}" if (cls and tbl["objL1"] == "ALL") else tbl["label"]
-                cls_name = next((str(rec[k]).strip() for k in
-                                 ("C1_NM", "OBJ_NM_ENG", "ITM_NM_ENG") if rec.get(k)), "")
+                c2 = str(rec.get("C2", "") or "").strip()   # 2단계 분류(품목성질별) — 없으면 1단계만
+                code = (f"{tbl['label']}_{cls}" + (f"_{c2}" if c2 else "")) if (cls and tbl["objL1"] == "ALL") \
+                    else tbl["label"]
+                cls_name = " / ".join(x for x in (
+                    next((str(rec[k]).strip() for k in ("C1_NM_ENG", "C1_NM", "OBJ_NM_ENG", "ITM_NM_ENG")
+                          if rec.get(k)), ""),
+                    str(rec.get("C2_NM_ENG", "") or "").strip()) if x)
                 all_rows.append({
                     "price_date":     pd.to_datetime(period, format="%Y%m", errors="coerce"),
                     "indicator_code": code,
@@ -314,6 +376,9 @@ def fetch_kosis_cpi_korea(start_yyyymm: str = "201001") -> pd.DataFrame:
                     "source_name":    "KOSIS/국가데이터처",
                     "tbl_id":         tbl["tblId"],
                     "class_name":     cls_name,
+                    # Codex 12-03-D2: 단위 공란 96,865행(대부분 KOSIS) — 원천 단위명, 없으면 기준연도 지수
+                    "unit":           str(rec.get("UNIT_NM_ENG") or rec.get("UNIT_NM") or "").strip()
+                                      or "index (2020=100)",
                 })
             n_parsed = len(all_rows) - n_before
             print(f"[정보] KOSIS {tbl['tblId']} ({tbl['label']}): 수신 {len(records)}건 → 적재 {n_parsed}건")
@@ -347,7 +412,9 @@ def run(start_date: str | None = None, end_date: str | None = None) -> None:
     def _safe(fn: Callable, *args: Any, label: str = "", **kwargs: Any) -> pd.DataFrame:
         """개별 커넥터 실패를 격리 — 단일 실패가 전체 파이프라인을 중단시키지 않음."""
         try:
-            return fn(*args, **kwargs)
+            frame = fn(*args, **kwargs)
+            print(f"[수집] {label or fn.__name__}: {'행 없음' if frame.empty else f'{len(frame):,}행'}")
+            return frame
         except Exception as e:
             print(f"[경고] {label or fn.__name__} 수집 실패: {e}")
             return pd.DataFrame()
@@ -371,18 +438,22 @@ def run(start_date: str | None = None, end_date: str | None = None) -> None:
         _safe(fetch_fred_series, "DEXMAUS", start, end, label="FRED DEXMAUS (MYR/USD)"),
         # ── 시장 리스크 ────────────────────────────────────────────────────────
         _safe(fetch_fred_series, "VIXCLS",  start, end, label="FRED VIXCLS"),
+        *[_safe(fetch_fred_series, s, start, end, label=f"FRED {s} (TE 대체)")
+          for s in ("DCOILBRENTEU", "DCOILWTICO", "PSOILUSDM", "PROILUSDM", "PSUNOUSDM")],
         # ── 한국 수입 통계 (KOSIS — 연결 확인만; 실 데이터는 data.go.kr 전환 예정) ──
         _safe(fetch_kosis_cpi_korea, label="KOSIS CPI_KOREA (DT_1J22003)"),
     ]
 
     frames = [f for f in frames if not f.empty]
     if not frames:
-        print("[경고] 경제 지표: 모든 소스 응답 없음 — API 키 및 네트워크 확인 필요")
-        return
+        raise RuntimeError("[오류] 경제 지표: 모든 소스에서 적재할 행 없음 — API 키·네트워크 확인 필요")
 
     combined = pd.concat(frames, ignore_index=True)
     combined["ingested_at"] = pd.Timestamp.utcnow()
-    combined["unit"] = ""
+    if "unit" not in combined.columns:
+        combined["unit"] = ""
+    else:
+        combined["unit"] = combined["unit"].fillna("")
 
     out = f"{OUTPUT_DIR}/economic_indicators_{today}.parquet"
     # D-023: 저장 직전 as-of 5필드 부여 — 규칙은 src/pipeline/asof.py 단일 관리

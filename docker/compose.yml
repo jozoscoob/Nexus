@@ -9,6 +9,7 @@ services:
       - ${CODEX_AUTH_JSON:-${USERPROFILE}/.codex/auth.json}:/run/secrets/codex_auth.json:ro
       # Codex 로그인 ②(상시 서버) 서버 자체 로그인을 영구 볼륨에 보관 — 재빌드·재시작에도 유지
       - codex_home:/root/.codex
+      - rclone_config:/root/.config/rclone      # Google Drive 토큰(runner 전용 — 검증 컨테이너에는 없음)
     env_file: [{path: ../.env, required: false}]
     environment:
       TZ: Asia/Seoul
@@ -48,6 +49,19 @@ services:
     networks: [codex_net]                     # 내부 전용 망 — 바깥으로는 프록시를 통해서만
     depends_on: [codex-proxy]
     restart: unless-stopped
+  # AISstream 상시 수신기(승인 2026-12-01) — 6개 해협 일별 탱커 수. 서버에서만: COMPOSE_PROFILES에 ais 추가
+  ais-listener:
+    image: nexus-runner
+    profiles: [ais]
+    command: ["python", "-m", "src.pipeline.connectors.ais_listener"]
+    working_dir: /repo
+    volumes:
+      - ..:/repo
+    env_file: [{path: ../.env, required: false}]
+    environment:
+      TZ: Asia/Seoul
+    depends_on: [runner]
+    restart: unless-stopped
   codex-proxy:
     image: ubuntu/squid:6.6-24.04_edge
     profiles: [verifier]
@@ -81,3 +95,5 @@ volumes:
   n8n_data:
   codex_home:
     name: codex_home
+  rclone_config:
+    name: rclone_config

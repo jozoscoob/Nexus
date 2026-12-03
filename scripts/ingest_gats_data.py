@@ -55,6 +55,22 @@ TARGET_COUNTRIES = {
 _VALUE_COMMODITY = {"대두유": "SBO", "대두박": "SBM", "대두": "SOY"}
 
 
+
+def drop_unreleased_tail(df: pd.DataFrame, value_col: str = "value", date_col: str = "price_date") -> pd.DataFrame:
+    """파일 전체에서 값이 전부 0인 **마지막 달들**은 '선적 없음'이 아니라 '아직 미발표'(양식에 0이 미리 채워짐).
+    마지막 비영(非零) 달 이후의 전부-0 달만 제거한다 — 중간의 실제 0(무역 부재)은 보존(A-086)."""
+    if df.empty:
+        return df
+    month = pd.to_datetime(df[date_col]).dt.to_period("M")
+    tot = df[value_col].abs().groupby(month).sum()
+    nonzero = tot[tot > 0]
+    if nonzero.empty:
+        return df
+    tail = tot.index[tot.index > nonzero.index.max()]
+    if len(tail):
+        print(f"    [제외] 미발표(전부 0) 꼬리 월 {', '.join(str(m) for m in tail)} — {int(month.isin(tail).sum())}건")
+    return df[~month.isin(tail)].reset_index(drop=True)
+
 def _year_from_filename(name: str) -> int | None:
     m = _YEAR_RE.match(name.strip())
     return int(m.group(1)) if m else None
@@ -201,7 +217,7 @@ def parse_quantity_file(xlsx_path: Path, hs_prefix: str) -> pd.DataFrame:
                              .dt.strftime("%Y-%m").unique())
             print(f"    [제외] 미완결 월 {int((~elapsed).sum())}건 — {', '.join(dropped)}")
             out = out[elapsed].reset_index(drop=True)
-    return out
+    return drop_unreleased_tail(out)
 
 
 def parse_value_file(xlsx_path: Path) -> pd.DataFrame:

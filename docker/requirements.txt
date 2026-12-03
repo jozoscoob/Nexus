@@ -18,3 +18,4 @@ curl_cffi==0.13.0
 pdfplumber==0.11.7
 pytest==8.4.2
 openai==1.51.2   # gpr·production 커넥터 import(Perplexity·OpenAI 호환 클라이언트) — 키 미등록 시에도 import 필요
+websocket-client==1.8.0  # AISstream 상시 수신기(src/pipeline/connectors/ais_listener.py, 승인 2026-12-01)

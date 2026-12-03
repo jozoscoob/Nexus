@@ -27,6 +27,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.http_limits import CircuitOpen, limited_get  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 PERPLEXITY_MODEL = "sonar-pro"  # MEMORY L-007
@@ -51,17 +52,13 @@ NASA_POWER   = "https://power.larc.nasa.gov/api/temporal/monthly/point"
 
 
 def _get(url: str, params: dict | None = None, max_retries: int = 4) -> httpx.Response:
-    delay = 2
-    for attempt in range(max_retries):
-        try:
-            r = httpx.get(url, params=params or {}, timeout=60)
-            r.raise_for_status()
-            return r
-        except (httpx.HTTPStatusError, httpx.RequestError) as e:
-            if attempt == max_retries - 1:
-                raise RuntimeError(f"[오류] API 호출 실패 ({url}): {e}") from e
-            time.sleep(delay)
-            delay *= 2
+    """2026-12-03: 공용 리미터(재시도·타임아웃 분리·연속 실패 차단)로 교체 — max_retries는 하위 호환용."""
+    try:
+        r = limited_get(url, params=params or {})
+        r.raise_for_status()
+        return r
+    except (httpx.HTTPStatusError, httpx.RequestError, CircuitOpen) as e:
+        raise RuntimeError(f"[오류] API 호출 실패 ({url.split('?')[0]}): {e}") from e
 
 
 def fetch_usda_nass_soybeans(year: int | None = None) -> pd.DataFrame:
@@ -528,7 +525,9 @@ def fetch_fas_esr_soybean_oil(start_year: int = 2017) -> pd.DataFrame:
     rows: list[dict] = []
     schema_logged = False
 
-    for yr in range(start_year, date.today().year + 1):
+    # FAS ESR의 marketYear는 '끝나는 해' 기준(902 대두유 MY2026 = 2025-10~2026-09). 10월부터는 다음 해 라벨의
+    # 신 마케팅연도가 시작되므로 올해+1까지 조회한다 — 구 코드는 올해까지만 조회해 2026-10-01 이후가 비었음(2026-11-27 확인)
+    for yr in range(start_year, date.today().year + 2):
         for cmd_code, indicator_prefix in COMMODITY_CODES.items():
             url = f"{FAS_ESR_V2_BASE}/commodityCode/{cmd_code}/countryCode/{DEST_KOREA}/marketYear/{yr}"
             try:
@@ -555,6 +554,74 @@ def fetch_fas_esr_soybean_oil(start_year: int = 2017) -> pd.DataFrame:
     df = pd.DataFrame(rows)
     df["price_date"] = pd.to_datetime(df["price_date"], errors="coerce")
     df["ingested_at"] = pd.Timestamp.now("UTC")
+    return dedupe_esr_marketing_year_boundary(df.dropna(subset=["value"]))
+
+
+# 승인자 요청 2026-12-03 — Codex가 정한 9개 계열(reports/ops/codex_verify_investigate_2026-12-03.md).
+# (상품코드, 목적지, ESR 필드, 지표 접미) — 목적지 WORLD = 전 목적지 합(EU 27은 단일 코드 1, 9990 Unknown 포함).
+# 한국행 대두유 weeklyExports·outstandingSales는 기존 fetch_fas_esr_soybean_oil(ESR_SBO_KR_*)이 이미 수집.
+ESR_WORLD_SERIES = [
+    ("902", "WORLD", "currentMYNetSales", "NET_SALES"),        # G2 주간 계약 서프라이즈
+    ("902", "WORLD", "weeklyExports", "WEEKLY_EXPORTS"),        # G1 선적 가속·둔화 주
+    ("902", "WORLD", "accumulatedExports", "ACCUM_EXPORTS"),    # G1 같은 MY 주차 대비 진도(진도 지표 분자)
+    ("902", "WORLD", "outstandingSales", "OUTSTANDING_SALES"),  # G3 미선적 잔량
+    ("801", "WORLD", "currentMYNetSales", "NET_SALES"),        # G1 원료콩 수출 수요(국내 압착과 경합)
+    ("801", "5700", "currentMYNetSales", "NET_SALES"),         # G1 중국발 수요 충격
+    ("901", "WORLD", "currentMYNetSales", "NET_SALES"),        # G1 박 수출 수요(압착 유인)
+]
+_ESR_NAME = {"902": "SBO", "801": "SOYBEAN", "901": "MEAL"}
+_ESR_DEST = {"WORLD": "WORLD", "5700": "CN"}
+
+
+def esr_world_rows(entries: list[dict], cmd: str, yr: int) -> list[dict]:
+    """allCountries 응답(목적지×주) → ESR_WORLD_SERIES 행. 단위가 MT(unitId=1)가 아니면 그 주를 버림."""
+    by_week: dict[str, list[dict]] = {}
+    for e in entries:
+        wk = str(e.get("weekEndingDate") or "")[:10]
+        if wk:
+            by_week.setdefault(wk, []).append(e)
+    out: list[dict] = []
+    for wk, recs in by_week.items():
+        if any(r.get("unitId") not in (1, None) for r in recs):
+            print(f"[경고] FAS ESR {cmd} {wk}: 단위가 MT가 아닌 레코드 — 그 주 제외")
+            continue
+        for c, dest, field, suffix in ESR_WORLD_SERIES:
+            if c != cmd:
+                continue
+            pick = recs if dest == "WORLD" else [r for r in recs if str(r.get("countryCode")) == dest]
+            vals = [r.get(field) for r in pick if r.get(field) is not None]
+            if not vals:
+                continue
+            out.append({"price_date": wk, "source_name": "USDA_FAS_ESR",
+                        "indicator_code": f"ESR_{_ESR_NAME[cmd]}_{_ESR_DEST[dest]}_{suffix}",
+                        "country": "ALL" if dest == "WORLD" else "CHN",
+                        "value": float(sum(vals)), "unit": "MT", "market_year": yr,
+                        "note": f"목적지 {len(pick)}곳 합계" if dest == "WORLD" else ""})
+    return out
+
+
+def fetch_fas_esr_world(start_year: int = 2010) -> pd.DataFrame:
+    """USDA FAS ESR — 미국 수출 판매 세계 합계·중국 (allCountries 엔드포인트, MY2010~)."""
+    api_key = os.environ.get("USDA_FAS_API_KEY", "") or os.environ.get("USDA_FAS_PSD_API_KEY", "")
+    base = "https://api.fas.usda.gov/api/esr/exports"
+    rows: list[dict] = []
+    for cmd in sorted({c for c, *_ in ESR_WORLD_SERIES}):
+        for yr in range(start_year, date.today().year + 2):
+            try:
+                data = _fetch_fas_esr(f"{base}/commodityCode/{cmd}/allCountries/marketYear/{yr}", api_key=api_key)
+            except Exception as e:
+                print(f"[경고] FAS ESR 세계 {cmd}/{yr}: {e}")
+                continue
+            entries = data if isinstance(data, list) else (data or {}).get("data", [])
+            rows.extend(esr_world_rows(entries, cmd, yr))
+            time.sleep(0.3)
+    if not rows:
+        print("[경고] FAS ESR 세계 합계: 수집된 데이터 없음")
+        return pd.DataFrame()
+    df = pd.DataFrame(rows)
+    df["price_date"] = pd.to_datetime(df["price_date"], errors="coerce")
+    df["ingested_at"] = pd.Timestamp.now("UTC")
+    print(f"[정보] FAS ESR 세계 합계·중국: {len(df)}행 · {df['indicator_code'].nunique()}개 계열")
     return dedupe_esr_marketing_year_boundary(df.dropna(subset=["value"]))
 
 
@@ -612,6 +679,7 @@ def run() -> None:
         fetch_nasa_power_agromet(),                    # start_date=2020-01-01
         fetch_perplexity_production_regions(),
         fetch_fas_esr_soybean_oil(),
+        fetch_fas_esr_world(),                         # MY2010~ 세계 합계·중국(승인자 2026-12-03)
     ]
     frames = [f for f in frames if not f.empty]
     if not frames:

@@ -431,7 +431,8 @@ FILE_PATTERNS: dict[str, str] = {
     "fx_brl_usd_historical": "거시경제(BRL/USD 환율 15개년 업로드 — 투자 포털 원본)",
     "enso_oni_historical":   "기후(ENSO ONI 1950~ 업로드 — NOAA PSL)",
     # A-274: AIS 해협 탱커 파케이(ais_strait_risk_*) — 미등록이라 해상 위험 카드 '선박 위치 미수집'이 구조적이었음
-    "ais_strait_risk":       "해협 탱커 통항(AIS·검색 요약)",
+    "portwatch_chokepoints": "해협 선박 통항(IMF PortWatch·주간 기준선·4~7일 지연)",
+    "ais_strait_risk":       "해협 탱커 통항(AIS·일별 실시간 집계)",
     # A-291: 시장·유통 구조 지표(대두유–팜유 차이·BOHO·기름 가치 비중·바이오연료 비중·한국 수입 원산지)
     "structural_indicators": "시장·유통 구조 지표(파생 — src/features/structural_indicators.py)",
 }
@@ -2236,7 +2237,7 @@ def _render_html(
 <h1>{title}<br><small style="font-size:14px;color:#5c6bc0">{sub}</small></h1>
 
 <div class="meta">
-  <strong>{'생성 일자' if lang == 'ko' else 'Generated (UTC)'}:</strong> {run_ts[:10] if lang == 'ko' else run_ts} &nbsp;│&nbsp;
+  <strong>{'생성 일자' if lang == 'ko' else 'Generated (KST)'}:</strong> {run_ts[:10] if lang == 'ko' else run_ts} &nbsp;│&nbsp;
   <strong>{'데이터 범위' if lang == 'ko' else 'Data Range'}:</strong> {data_period if data_period else (f"{'최근' if lang == 'ko' else 'Last'} {days}{'일' if lang == 'ko' else ' days'}") }
 </div>
 
@@ -2292,7 +2293,9 @@ def run(days: int = 7) -> None:
     os.makedirs(REPORT_DIR, exist_ok=True)
 
     from datetime import datetime
-    now    = datetime.utcnow()
+    from zoneinfo import ZoneInfo
+    # 실행 시간대(KST) 기준 — utcnow는 06:40 KST 실행을 전날 날짜로 찍었다(2026-11-27 보고서가 11-26으로 표기)
+    now    = datetime.now(ZoneInfo(os.environ.get("TZ", "Asia/Seoul"))).replace(tzinfo=None)
     tag    = now.strftime("%Y%m%d_%H%M")
     run_ts = now.strftime("%Y-%m-%d %H:%M:%S")
     run_id = os.environ.get("GITHUB_RUN_ID", "local")

@@ -716,6 +716,8 @@ agriculture_and_agrometeorology:
   source_code: GH-P103,GH-C04,GH-README
   status: active
   owner_agent: P1-06
+  review_notes:
+  - '압착량 방향 판단 시 대두유 산출량·수출 가용량을 함께 확인한다(아르헨티나: 압착 둔화에도 두 항목은 대체로 유지). (승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S))'
 - term_id: TERM-034
   canonical: Crushing Rate
   canonical_ko: 크러싱 비율
@@ -1147,6 +1149,8 @@ market,_price_and_procurement:
   source_code: GH-README,GH-P101,GH-P104
   status: active
   owner_agent: P1-06
+  review_notes:
+  - '대두유 − 팜유를 원산지·등급·조건(FOB/CIF)·통화·인도 시기를 맞춰 정의하고, 방향은 조건부로 해석한다(말레이시아 B15 단계 시행 근거). (승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S))'
 - term_id: TERM-054
   canonical: Brazil–US CFR Spread
   canonical_ko: 브라질–미국 CFR 스프레드
@@ -1210,6 +1214,8 @@ market,_price_and_procurement:
   source_code: GH-README,GH-P101,GH-P104
   status: active
   owner_agent: P1-06
+  review_notes:
+  - '종자·박·유의 관세를 품목 형태별로 구분한다 — 중국의 캐나다산 종자·박 관세 완화 후에도 유(油) 관세는 별도로 남아 있음. (승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S))'
 - term_id: TERM-057
   canonical: Sunflower Oil
   canonical_ko: 해바라기유
@@ -2269,6 +2275,8 @@ diplomacy,_policy_and_regulation:
   source_code: GH-P102,GH-P105,GH-TEMPLATE
   status: active
   owner_agent: P1-06
+  review_notes:
+  - '수입관세와 별도로 수입 영업세 면제(대만 대두 조치)를 하위 유형으로 기록한다. (승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S))'
 - term_id: TERM-104
   canonical: Export Tax
   canonical_ko: 수출세
@@ -2291,6 +2299,8 @@ diplomacy,_policy_and_regulation:
   source_code: GH-P102,GH-P105,GH-TEMPLATE
   status: active
   owner_agent: P1-06
+  review_notes:
+  - '수출세는 과세 품목별로 범위를 정한다 — 종자 수출세는 원료를 국내 압착으로 돌려 유(油) 가격을 낮출 수 있다(우크라이나). (승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S))'
 - term_id: TERM-105
   canonical: Retenciones
   canonical_ko: 아르헨티나 수출세
@@ -2337,6 +2347,8 @@ diplomacy,_policy_and_regulation:
   source_code: GH-P102,GH-P105,GH-TEMPLATE
   status: active
   owner_agent: P1-06
+  review_notes:
+  - '쿼터 변경은 최종 용도별로 구분한다 — 한국의 콩나물용 식용 대두 TRQ 증량은 압착·대두유 신호에서 제외. (승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S))'
 - term_id: TERM-107
   canonical: Export Ban
   canonical_ko: 수출금지
@@ -2529,6 +2541,8 @@ diplomacy,_policy_and_regulation:
   source_code: GH-README,GH-P102,GH-P104,GH-P105
   status: active
   owner_agent: P1-06
+  review_notes:
+  - 'EUDR 품목별 해석에 대두·팜핵박의 준수 비용과 사료 배합 경로를 더한다 — 팜유 대체(대두유 상방)와 박 수요 변화(압착 효과)는 따로 검증. (승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S))'
 - term_id: TERM-116
   canonical: Strategic Grain Reserve
   canonical_ko: 곡물 전략비축
@@ -3662,6 +3676,176 @@ data,_semantics_and_quality:
   source_code: docs/research_desk/2026-09/free_alternatives_inventory_2026_09_14.md
   status: candidate
 
+- term_id: TERM-245
+  canonical: 'Indonesia Palm Oil Export Single Gate'
+  canonical_ko: '인도네시아 팜유 수출 단일창구'
+  class: PolicyEvent
+  category: 외교·정책·규제
+  subcategory: 무역정책 수단
+  abbr: ''
+  synonyms:
+  - 'Regulation 16/2026'
+  - 'single-gate palm export'
+  - 'designated state-owned exporter'
+  definition: '인도네시아 무역부 규정 16/2026 — 지정 국영기업만 대상 팜유 제품을 수출하도록 하는 제도(2027-01 시행 예정).'
+  interpretation_rules: '시행 초기 계약·선적 지연이 실제로 확인될 때만 팜유 공급 축소 → 대두유 대체 수요 상방으로 해석한다. 발표만으로 방향을 부여하지 않는다.'
+  impact_target: Export Supply/Price
+  price_direction: CONTEXT
+  unit_range: ''
+  alert_criteria: 문서별
+  priority: C
+  ambiguity_risk: 중
+  relations: AFFECTS
+  source_code: CODEX-REVIEW-2026-12-01
+  status: candidate
+  owner_agent: P1-06
+  evidence_file: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/Summary/26.06_Indonesia_Centralizes Palm Oil Exports.md'
+  approval: '승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S)'
+- term_id: TERM-246
+  canonical: 'Import Licensing'
+  canonical_ko: '수입 허가제'
+  class: PolicyInstrument
+  category: 외교·정책·규제
+  subcategory: 무역정책 수단
+  abbr: ''
+  synonyms:
+  - 'import license'
+  - 'import approval requirement'
+  definition: '관세가 아닌 수입 허가·승인 요건(비관세 조치). 품목·담당 기관·시행일·예외를 함께 기록한다.'
+  interpretation_rules: '대두박·사료 원료처럼 품목을 특정해 연결하고, 대두유 신호는 대상 품목에 대두유가 명시된 경우에만 부여한다.'
+  impact_target: Import Demand
+  price_direction: CONTEXT
+  unit_range: ''
+  alert_criteria: 문서별
+  priority: C
+  ambiguity_risk: 중
+  relations: AFFECTS
+  source_code: CODEX-REVIEW-2026-12-01
+  status: candidate
+  owner_agent: P1-06
+  evidence_file: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/Summary/26.05_Indonesia_Adds Import Licensing Requirements for Feed Ingredient.md'
+  approval: '승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S)'
+- term_id: TERM-247
+  canonical: 'Soybean Meal'
+  canonical_ko: '대두박'
+  class: Commodity
+  category: 시장·가격·조달
+  subcategory: 가격·스프레드
+  abbr: ''
+  synonyms:
+  - 'SBM'
+  - 'soymeal'
+  - 'HS 2304'
+  definition: '대두 압착의 공동산출물이자 사료 원료. 대두유와 같은 압착에서 나오므로 압착 판단 시 함께 본다.'
+  interpretation_rules: '대두박 사료 수요가 압착을 늘리면 대두유 공급이 늘어 대두유 가격에는 하방 요인이 될 수 있다(연산품 — 대체재로 취급하지 않는다, D-031).'
+  impact_target: Supply
+  price_direction: CONTEXT
+  unit_range: ''
+  alert_criteria: 문서별
+  priority: C
+  ambiguity_risk: 중
+  relations: DERIVED_FROM
+  source_code: CODEX-REVIEW-2026-12-01
+  status: candidate
+  owner_agent: P1-06
+  evidence_file: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/Summary/26.03_China_Oilseeds and Products Annual.md'
+  approval: '승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S)'
+- term_id: TERM-248
+  canonical: 'Canola Seed'
+  canonical_ko: '카놀라 종자'
+  class: Commodity
+  category: 시장·가격·조달
+  subcategory: 가격·스프레드
+  abbr: ''
+  synonyms:
+  - 'rapeseed'
+  - 'canola seed exports'
+  definition: '카놀라유(TERM-056)의 원료 유지 종자. 종자·박·유는 관세와 수급을 품목별로 따로 기록한다.'
+  interpretation_rules: '종자 관세 인하로 수입국 착유가 늘면 현지 카놀라유가 수입 대두유를 일부 대체할 수 있다 — 유(油) 관세가 별도로 남아 있는지 확인한다.'
+  impact_target: Substitution
+  price_direction: CONTEXT
+  unit_range: ''
+  alert_criteria: 문서별
+  priority: C
+  ambiguity_risk: 중
+  relations: PRODUCES
+  source_code: CODEX-REVIEW-2026-12-01
+  status: candidate
+  owner_agent: P1-06
+  evidence_file: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/Summary/26.04_Canada_Oilseeds and Products Annual.md'
+  approval: '승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S)'
+- term_id: TERM-249
+  canonical: 'Small Refinery Exemption Reallocation'
+  canonical_ko: '소규모 정유소 면제 재배분'
+  class: BiofuelPolicy
+  category: 에너지·바이오연료
+  subcategory: 바이오연료 정책
+  abbr: ''
+  synonyms:
+  - 'SRE'
+  - 'SRE reallocation'
+  - 'RIN reallocation'
+  definition: '미국 RFS에서 소규모 정유소 의무 면제분을 다른 의무 대상자에게 재배분하는 규칙.'
+  interpretation_rules: '규칙 상태(제안·확정)와 발표된 재배분 비율을 구분해 기록한다. 확정 시에만 바이오연료 수요(대두유 수요) 상방으로 연결한다.'
+  impact_target: Industrial Demand
+  price_direction: CONTEXT
+  unit_range: ''
+  alert_criteria: 문서별
+  priority: C
+  ambiguity_risk: 중
+  relations: AFFECTS
+  source_code: CODEX-REVIEW-2026-12-01
+  status: candidate
+  owner_agent: P1-06
+  evidence_file: 'data/processed/unstructured_daily_signals.csv'
+  approval: '승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S)'
+- term_id: TERM-250
+  canonical: 'Managed Money Selling Pressure'
+  canonical_ko: '투기 자금 매도 압력'
+  class: RiskIndicator
+  category: 시장·가격·조달
+  subcategory: 가격·스프레드
+  abbr: ''
+  synonyms:
+  - 'managed money net short'
+  - 'fund selling'
+  definition: 'CFTC 포지션 자료로 확인되는 투기 자금(managed money)의 순매도 증가.'
+  interpretation_rules: '해설 기사에 언급된 계약에만 적용하고, 대두유 판단에는 대두유(ZL) 포지션 자료가 있어야 한다.'
+  impact_target: Price
+  price_direction: CONTEXT
+  unit_range: ''
+  alert_criteria: 문서별
+  priority: C
+  ambiguity_risk: 중
+  relations: MEASURED_BY
+  source_code: CODEX-REVIEW-2026-12-01
+  status: candidate
+  owner_agent: P1-06
+  evidence_file: 'reports/market/daily_unstructured_digest_2026-11-28.md'
+  approval: '승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S)'
+- term_id: TERM-251
+  canonical: 'Belarus–Baltic Rail Grain Route'
+  canonical_ko: '벨라루스–발트 철도 곡물 경로'
+  class: Route
+  category: 물류·공급망
+  subcategory: 경로
+  abbr: ''
+  synonyms:
+  - 'Belarus Baltic rail transit'
+  definition: '벨라루스에서 발트해 항만으로 곡물을 보내는 철도 경로 구상(검토 단계).'
+  interpretation_rules: '경로 우회(TERM-092)의 후보로만 기록하고, 실제 운행·물량이 확인되기 전에는 가격 신호로 쓰지 않는다.'
+  impact_target: Logistics
+  price_direction: CONTEXT
+  unit_range: ''
+  alert_criteria: 문서별
+  priority: C
+  ambiguity_risk: 중
+  relations: CONNECTS
+  source_code: CODEX-REVIEW-2026-12-01
+  status: candidate
+  owner_agent: P1-06
+  evidence_file: 'reports/market/daily_unstructured_digest_2026-12-01.md'
+  approval: '승인자 승인 2026-12-01(Codex 제안 2026-11-26-S·11-27-S·11-28-S·12-01-S)'
 market_structure_and_trade:
 # v3.2(2026-09-09) 신설 — 시장구조 층: 트레이딩하우스·국내 가공사·수입 항만·해상 병목·거래 관행 개념.
 # status 어휘(본 분류 한정): confirmed = 저장소 문서가 사실을 명시 · inference = 문서 서술로부터의 해석.

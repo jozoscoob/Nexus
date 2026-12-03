@@ -17,7 +17,7 @@ PY = sys.executable
 # 2026-11-19: Actions 정지(09-29~)로 Actions 전용이던 geointel·shipping 수집을 로컬로 이관 +
 #   portwatch(IMF 해협 통과 척수 — AISstream 해협 집계 대체) 신규. Perplexity 키 부재 시 각 커넥터가 건너뜀.
 CONNECTORS = ["economic", "climate", "gpr", "wasde", "production", "commodity", "customs", "cot",
-              "geointel", "shipping", "portwatch", "maritime_alerts"]
+              "geointel", "shipping", "portwatch", "maritime_alerts", "acled"]
 MANUAL_PARSERS = ["ingest_te_xlsx", "ingest_wasde_xlsx", "ingest_psd_data", "ingest_gats_data",
                   "ingest_ice_volumes", "ingest_nasa_power_xlsx", "ingest_customs_gw_uploads",
                   "ingest_fx_brl_usd_xlsx", "ingest_enso_oni_xlsx"]
@@ -46,11 +46,20 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
     # Codex 검증(SPEC §3.8): runner가 입력 준비(공개 사본·제한 원천은 통계만) → 격리 검증 컨테이너 호출 → 제안 게이트.
     #   검증 컨테이너가 없으면(노트북) 호출 단계가 '미실행'으로 건너뜀
     "codex_verify_data": ([[PY, "scripts/codex_prepare.py", "data"], [PY, "scripts/codex_remote.py", "data"],
-                           [PY, "scripts/codex_gate.py"]], False),
+                           [PY, "scripts/codex_gate.py"], [PY, "scripts/codex_review_log.py", "gate"]], False),
     "codex_verify_semantic": ([[PY, "scripts/codex_prepare.py", "semantic"],
                                [PY, "scripts/codex_remote.py", "semantic"]], False),
+    # 근본 원인 조사(승인자 지시 2026-11-26): 최근 실행 경고·오류 + 오늘 검토 결과 → Codex가 원인·근거·수정 diff 제안(적용은 작업자)
+    # 승인자 수동 업로드 PDF(FAO AMIS·GAIN·WASDE)의 Codex 요약(2026-12-03) — 신규·변경분만, 검토 항목은 날짜 폴더로
+    "codex_summarize": ([[PY, "scripts/codex_prepare.py", "summarize"], [PY, "scripts/codex_remote.py", "summarize"],
+                         [PY, "scripts/codex_review_log.py", "summarize"]], False),
+    "codex_investigate": ([[PY, "scripts/codex_prepare.py", "investigate"],
+                           [PY, "scripts/codex_remote.py", "investigate"]], False),
     # 메일 본문 생성(실행 요약·주간 요약) — n8n이 응답의 마지막 줄 JSON을 메일로 보냄
     "pipeline_summary": ([[PY, "scripts/pipeline_summary.py", "daily"]], False),
+    # 보고서 Google Drive 저장(승인자 승인 2026-11-26) — 날짜별 폴더, 링크는 메일에. rclone 미설정이면 건너뜀(비치명)
+    "drive_upload": ([[PY, "scripts/drive_upload.py"],
+                      [PY, "scripts/drive_upload.py", "--category", "Codex 검토"]], False),
     "weekly_summary": ([[PY, "scripts/pipeline_summary.py", "weekly"]], False),
     # TE 시세 xlsx 증분 갱신(TRADING_ECONOMICS_API_KEY) → 정형화 — Actions te_xlsx_update.yml 대체
     "te_update": ([[PY, "scripts/update_te_xlsx_from_api.py", "--mode", "snapshot"],
@@ -89,7 +98,9 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
 ROLE = os.environ.get("NEXUS_ROLE", "runner")
 if ROLE == "verifier":
     JOBS = {"codex_verify_data": ([[PY, "scripts/codex_verifier.py", "data"]], False),
-            "codex_verify_semantic": ([[PY, "scripts/codex_verifier.py", "semantic"]], False)}
+            "codex_verify_semantic": ([[PY, "scripts/codex_verifier.py", "semantic"]], False),
+            "codex_verify_investigate": ([[PY, "scripts/codex_verifier.py", "investigate"]], False),
+            "codex_verify_summarize": ([[PY, "scripts/codex_verifier.py", "summarize"]], False)}
 REPO = os.environ.get("NEXUS_REPO", "/repo")
 RUNNER_TOKEN = os.environ.get("VERIFIER_TOKEN" if ROLE == "verifier" else "RUNNER_TOKEN", "")
 LOG_DIR = Path(os.environ.get("JOB_LOG_DIR", str(Path(REPO) / "docker" / "logs")))

@@ -383,7 +383,9 @@ def _normalize_customs_df(all_rows: list[dict], source_tag: str) -> pd.DataFrame
         #   유실됨. 구 JSON 필드명만 매핑해 price_date 파생 불가 → attach_asof ValueError
         #   → 통합 런 관세청 잡 exit 1의 직접 원인.
         "year":        "stat_year",
-        "statKor":     "country_name",
+        # 2026-12-01 실데이터 확인: statKor는 품목 설명(식품용·기타), 국가명은 statCdCntnKor1(Codex 지적 2026-12-01-D6)
+        "statKor":     "item_desc",
+        "statCdCntnKor1": "country_name",
         "hsCode":      "hs_code",
         "impDlr":      "import_cif_usd",
         "impWgt":      "import_weight_kg",
@@ -434,10 +436,24 @@ def _normalize_customs_df(all_rows: list[dict], source_tag: str) -> pd.DataFrame
             if "note" not in df.columns:
                 df["note"] = ""
             df.loc[annual_mask & df["note"].astype(str).eq(""), "note"] = "연간 집계(XML 응답)"
-    n_nat = int(df["price_date"].isna().sum()) if "price_date" in df.columns else len(df)
-    if n_nat:
-        print(f"[경고] price_date 파생 실패 {n_nat}건 — 원본 기간 필드 확인 필요 "
-              f"(보유 컬럼: {sorted(set(df.columns) & {'period_start','strtYymm','stat_year'})})")
+    if "price_date" not in df.columns:
+        df["price_date"] = pd.NaT
+    # '총계' 행은 조회 기간 전체 합계(월별 행의 합) — 기간이 없어 날짜를 만들 수 없고, 남기면 중복 집계가 됨.
+    #   2026-11-26 확인: 매일 '파생 실패 60건'의 정체가 전부 이 행(Itemtrade 16·nitemtrade 44)이었음 → 명시적으로 제외
+    if "stat_year" in df.columns:
+        total = df["stat_year"].astype(str).str.strip().eq("총계") & df["price_date"].isna()
+        if total.any():
+            print(f"[정보] {source_tag} 기간 합계('총계') 행 {int(total.sum())}건 제외 — 월별 행의 합이라 정보 손실 없음")
+            df = df[~total].copy()
+    invalid = df["price_date"].isna()
+    if invalid.any():
+        periods = {}
+        for col in ("period_start", "strtYymm", "stat_year"):
+            if col in df.columns:
+                values = df.loc[invalid, col].astype("string").str.slice(0, 32)
+                periods[col] = values.value_counts(dropna=False).head(5).to_dict()
+        print(f"[경고] {source_tag} price_date 파생 실패 {invalid.sum()}건 — "
+              f"기간 값 표본: {periods!r}")
 
     # A-152(c): XML items에는 hsCd='-'인 집계 행(HS코드 합계)이 올 수 있다.
     #           삭제하지 않고 유지하되 note에 '집계행'을 표기해 상세 행과 구분한다.
