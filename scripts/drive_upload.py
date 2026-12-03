@@ -27,6 +27,7 @@ OPS = ROOT / "reports" / "ops"
 PIPE = ROOT / "reports" / "pipeline"
 REMOTE = os.environ.get("NEXUS_DRIVE_REMOTE", "nexusdrive")
 CATEGORY = os.environ.get("NEXUS_DRIVE_CATEGORY", "G1")
+REVIEW_CATEGORY = "Codex 검토"   # 승인자 지시(2026-12-03) — 승인 필요·불명확 항목 날짜 폴더 사본
 DRY_RUN = os.environ.get("NEXUS_DRIVE_DRY_RUN") == "1"
 KST = ZoneInfo(os.environ.get("TZ", "Asia/Seoul"))
 G1_PATTERNS = ("g1_variable_importance_*_ko.html", "g1_variable_importance_*_en.html",
@@ -41,7 +42,7 @@ def _rclone(*args: str) -> subprocess.CompletedProcess:
 
 def _ready() -> bool:
     hold = ROOT / "codex_work" / "drive_upload_hold"
-    if hold.is_file():   # 승인자 폴더 정리 대기 등 — 앱이 볼 수 없는 승인자 폴더와 이름이 겹쳐 중복 폴더가 생기는 것을 막음
+    if hold.is_file() and CATEGORY == "G1":   # 보류는 G1만(Codex 검토 폴더는 새 이름이라 겹치지 않음) — 승인자 폴더 정리 대기 등 — 앱이 볼 수 없는 승인자 폴더와 이름이 겹쳐 중복 폴더가 생기는 것을 막음
         print(f"[경고] Drive 업로드 보류 — {hold.read_text(encoding='utf-8').strip()[:160]}")
         return False
     if not shutil.which("rclone"):
@@ -59,6 +60,10 @@ def _kst_day(p: Path) -> str:
 
 
 def _collect(day: str, extra: list[Path]) -> list[tuple[Path, str]]:
+    if CATEGORY == REVIEW_CATEGORY:   # reports/codex_review/YYYY/MM/DD 의 검토 파일(.parts 제외)
+        y, m, d = day.split("-")
+        rdir = ROOT / "reports" / "codex_review" / y / m / d
+        return [(p, p.name) for p in sorted(rdir.glob("*.md"))] if rdir.is_dir() else []
     """(원본 경로, Drive 파일명) — G1 원본은 이름 그대로, 날짜 없는 파일은 날짜를 붙여 보존."""
     out: list[tuple[Path, str]] = []
     for base in [PIPE, *extra]:
@@ -112,7 +117,7 @@ def upload(day: str, extra: list[Path]) -> int:
         return 1
     url = _folder_url(parent, folder)
     OPS.mkdir(parents=True, exist_ok=True)
-    (OPS / f"drive_links_{day}.json").write_text(json.dumps(
+    (OPS / (f"drive_links_{day}.json" if CATEGORY == "G1" else f"drive_links_review_{day}.json")).write_text(json.dumps(
         {"date": day, "folder_url": url, "files": [n for _, n in files]}, ensure_ascii=False, indent=1),
         encoding="utf-8")
     print(f"[완료] Drive {parent}/{folder} — {len(files)}개 파일 · 폴더 {url or '(링크 확인 실패)'}")
@@ -122,9 +127,12 @@ def upload(day: str, extra: list[Path]) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--date")
+    ap.add_argument("--category", help="Drive 최상위 분류(기본 G1 · 'Codex 검토')")
     ap.add_argument("--backfill-month")
     ap.add_argument("--extra", action="append", default=[], help="추가로 훑을 G1 보고서 폴더(백필용)")
     a = ap.parse_args()
+    global CATEGORY
+    CATEGORY = a.category or CATEGORY
     if not _ready():
         return 0
     extra = [Path(x) for x in a.extra]

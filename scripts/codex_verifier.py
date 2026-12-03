@@ -77,6 +77,23 @@ INVESTIGATE_PROMPT = COMMON + (
 )
 
 
+SUMMARIZE_PROMPT = COMMON + (
+    "Use the installed skills $soybean-oil-rfq-brokerage (judgement and evidence standards), "
+    "$soybean-oil-web-intelligence (provenance and availability times) and $bilingual-data-consultant (writing). "
+    "TASK: summarise newly uploaded documents. Read /work/inputs/manifest_summarize.json; for each document the "
+    "extracted text is /work/inputs/summarize/<text_file> and an automatic keyword summary is in auto_summary. "
+    "For EACH document write /work/out/summarize/<text_file without .txt>.md with: title and publisher; publication "
+    "date and period covered; 5-8 key points for soybean oil (supply, demand, trade, policy, prices, logistics), each "
+    "with the page or section it came from; numbers quoted exactly with units; what changed since the previous "
+    "issue if the text says so; implications for soybean-oil procurement stated as conditional hypotheses, never as "
+    "advice; and a short Korean summary (5 lines). Then write /work/out/summarize/review.json: a JSON list of "
+    "{\"doc\": pdf path, \"kind\": \"needs_approval\"|\"unclear\", \"topic\": short title, \"detail\": what and why, "
+    "\"evidence\": page/section} for anything that needs the owner's decision (e.g. a proposed dictionary or ontology "
+    "change, a conflict with stored data) or that you could not establish (garbled tables, missing pages, numbers that "
+    "contradict each other). Use [] if none. Do not invent facts; write '정보 없음' when the text does not say.\n"
+)
+
+
 def _codex_ready() -> bool:
     auth = Path(os.environ.get("CODEX_HOME", "/root/.codex")) / "auth.json"
     return bool(shutil.which("codex")) and auth.is_file() and auth.stat().st_size > 0
@@ -92,7 +109,8 @@ def run(stage: str) -> int:
     if not _codex_ready():
         print(f"[경고] codex CLI 또는 로그인 없음 — {stage} 검증 미실행")
         return 0
-    prompt = {"data": DATA_PROMPT, "semantic": SEMANTIC_PROMPT, "investigate": INVESTIGATE_PROMPT}[stage]
+    prompt = {"data": DATA_PROMPT, "semantic": SEMANTIC_PROMPT, "investigate": INVESTIGATE_PROMPT,
+              "summarize": SUMMARIZE_PROMPT}[stage]
     cmd = ["codex", "exec", "--sandbox", "danger-full-access", "--skip-git-repo-check", "-C", str(WORK), prompt]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=str(WORK))
     (out / "report.md").write_text(
@@ -107,6 +125,6 @@ def run(stage: str) -> int:
 
 if __name__ == "__main__":
     s = sys.argv[1] if len(sys.argv) > 1 else ""
-    if s not in ("data", "semantic", "investigate"):
-        raise SystemExit("[오류] 사용법: codex_verifier.py data|semantic|investigate")
+    if s not in ("data", "semantic", "investigate", "summarize"):
+        raise SystemExit("[오류] 사용법: codex_verifier.py data|semantic|investigate|summarize")
     sys.exit(run(s))

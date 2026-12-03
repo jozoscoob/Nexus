@@ -162,6 +162,56 @@ def prepare_investigate(runs: int = 3) -> dict:
     return {"days": days, "lines": len(lines)}
 
 
+SUMMARIZE_DIRS = ["data/raw/FAO/AMIS", "data/raw/USDA/FAS/GAIN", "data/raw/USDA/WASDE"]
+SUMMARIZED_INDEX = "summarized_index.json"   # codex_work/ 아래 — 이미 Codex 요약을 마친 PDF의 sha256
+
+
+def prepare_summarize(limit: int = 12) -> dict:
+    """새로 올라오거나 바뀐 PDF(승인자 수동 업로드)만 골라 ①기존 자동 요약 생성 ②Codex 요약 입력(텍스트) 준비."""
+    import hashlib
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import summarize_pdfs as sp   # 기존 C-04→P1-05→P1-06 자동 요약기 재사용
+
+    dst = _fresh_dir(WORK / "inputs" / "summarize")
+    _fresh_dir(WORK / "out" / "summarize")
+    idx_p = WORK / SUMMARIZED_INDEX
+    done = json.loads(idx_p.read_text(encoding="utf-8")) if idx_p.is_file() else {}
+    todo = []
+    for base in SUMMARIZE_DIRS:
+        for pdf in sorted((ROOT / base).rglob("*.pdf")):
+            if "Summary" in pdf.parts:
+                continue
+            rel = str(pdf.relative_to(ROOT)).replace("\\", "/")
+            h = hashlib.sha256(pdf.read_bytes()).hexdigest()
+            if done.get(rel) != h:
+                todo.append((pdf, rel, h))
+    if not done:   # 첫 실행: 기존 코퍼스(2천여 건)는 이미 자동 요약됨 — 최근 수정분만 Codex 대상으로(전체 기준선 기록)
+        recent = sorted(todo, key=lambda t: t[0].stat().st_mtime)[-limit:]
+        recent_rels = {r for _, r, _h in recent}
+        done = {r: h for _, r, h in todo if r not in recent_rels}
+        todo = recent
+    ents = sp._load_entities()
+    items = []
+    for pdf, rel, h in todo[:limit]:
+        try:
+            sp.summarize_pdf(pdf, ents)                    # 기존 자동 요약(md) 생성·갱신
+        except Exception as e:  # 판독 실패도 Codex 단계에 넘겨 '불명확'으로 기록되게 함
+            print(f"[경고] 자동 요약 실패 {pdf.name}: {type(e).__name__}")
+        text, pages = sp._extract_text(pdf, max_pages=40)
+        out = dst / (rel.replace("/", "__") + ".txt")
+        out.write_text(text[:120_000], encoding="utf-8")
+        auto = sp._summary_path(pdf)
+        items.append({"pdf": rel, "sha256": h, "pages": pages, "text_file": out.name,
+                      "auto_summary": auto.read_text(encoding="utf-8")[:6000] if auto.is_file() else ""})
+    (WORK / "inputs" / "manifest_summarize.json").write_text(
+        json.dumps({"stage": "summarize", "date": str(date.today()), "documents": items}, ensure_ascii=False, indent=1),
+        encoding="utf-8")
+    (WORK / "summarize_pending.json").write_text(json.dumps({"done": done, "todo": items}, ensure_ascii=False),
+                                                 encoding="utf-8")
+    print(f"[완료] Codex 요약 입력 — 신규·변경 PDF {len(items)}건(대기 {max(len(todo) - limit, 0)}건)")
+    return {"documents": len(items)}
+
+
 if __name__ == "__main__":
     stage = sys.argv[1] if len(sys.argv) > 1 else ""
     for d in ("inputs", "staging", "out", "queue", "logs"):
@@ -172,5 +222,7 @@ if __name__ == "__main__":
         prepare_semantic()
     elif stage == "investigate":
         prepare_investigate()
+    elif stage == "summarize":
+        prepare_summarize()
     else:
         raise SystemExit("[오류] 사용법: codex_prepare.py data|semantic|investigate")

@@ -26,7 +26,7 @@
    "parameters": {
     "content": "## ① 수집",
     "height": 300,
-    "width": 1380,
+    "width": 1640,
     "color": 2
    },
    "id": "lane0",
@@ -185,6 +185,38 @@
    "typeVersion": 4.2,
    "position": [
     1400,
+    60
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "http://runner:8000/run/codex_summarize",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "X-Runner-Token",
+       "value": "={{ $env.RUNNER_TOKEN }}"
+      }
+     ]
+    },
+    "options": {
+     "timeout": 7200000,
+     "response": {
+      "response": {
+       "neverError": true,
+       "fullResponse": true
+      }
+     }
+    }
+   },
+   "id": "codex_summarize_0",
+   "name": "Codex 신규 PDF 요약(RFQ 스킬)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1660,
     60
    ]
   },
@@ -809,6 +841,17 @@
     ]
    ]
   },
+  "Codex 시맨틱·온톨로지 검토": {
+   "main": [
+    [
+     {
+      "node": "Codex 신규 PDF 요약(RFQ 스킬)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
   "▶ ② 정제부터 실행": {
    "main": [
     [
@@ -820,7 +863,7 @@
     ]
    ]
   },
-  "Codex 시맨틱·온톨로지 검토": {
+  "Codex 신규 PDF 요약(RFQ 스킬)": {
    "main": [
     [
      {

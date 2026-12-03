@@ -150,7 +150,8 @@ def email_node(name: str, pos: list[int], nid: str) -> dict:
 
 LANES = [  # (제목, 스티키 색, [(작업, 노드명)])
     ("① 수집", 2, [("collect_free", "무료 커넥터 수집"), ("te_update", "TE 시세 갱신"),
-                  ("digest", "비정형 다이제스트(RSS·뉴스)"), ("codex_verify_semantic", "Codex 시맨틱·온톨로지 검토")]),
+                  ("digest", "비정형 다이제스트(RSS·뉴스)"), ("codex_verify_semantic", "Codex 시맨틱·온톨로지 검토"),
+                  ("codex_summarize", "Codex 신규 PDF 요약(RFQ 스킬)")]),
     ("② 정제", 3, [("manual_parsers", "수동 업로드 파서"), ("mart_build", "마트 생성(시점 정합)"),
                   ("vault_export", "Obsidian 볼트 보기")]),
     ("③ 품질 점검", 5, [("quality", "준비도·as-of·시맨틱·테스트"), ("codex_verify_data", "Codex 데이터 검증(요약 통계)")]),
