@@ -1,0 +1,77 @@
+# 원천 특성 등록부 — Codex 데이터 검토가 '결함'으로 다시 올리지 않도록 문서화한 알려진 특성.
+# 근거: Codex 검토 2026-12-07 자동 적용 묶음 A3·A4·A5·A9 (reports/codex_review/2026/12/07/needs_approval.md).
+# 서버 실측 2026-12-07. 표기: INFERENCE = 추정(원천 공식 확인 없음).
+# 여기 실린 항목은 특성이지 결함이 아님 — 새 공백·범위 변화가 이 목록과 다를 때만 결함으로 보고함.
+version: 1
+as_of: "2026-12-07"
+
+archive_cutoffs:            # A3: 수동 업로드 아카이브의 데이터 끝(실시간 커넥터와 별개)
+  enso_oni_historical:
+    range: "1950-01 ~ 2026-07"
+    note: "NOAA PSL 아카이브 사본. 최신 ONI는 climate 커넥터(CPC)가 따로 수집함."
+  nasa_power_agroclimatology_historical:
+    range: "2010-01 ~ 2025-12"
+    note: "승인자 업로드 xlsx. 실시간 POWER API(production 커넥터)는 2026-10까지 — 지표 코드 체계가 달라 겹치지 않음."
+    pressure_switch: "Buenos Aires만 PS(2010~2016) → PSC(2017~2025)로 변수 전환. 다른 지역은 단일 변수."
+  psd_historical:
+    range: "2017-10 ~ 2026-10"
+    note: "최신 스냅샷만 보관(발표 회차별 vintage 없음) — 개정 오염 표기 대상."
+  wasde_historical:
+    range: "2010-04 ~ 2026-11"
+  ice_monthly_volumes:
+    range: "~ 2026-10 (월간 발표)"
+
+known_gaps:                 # A3: 공백의 성격
+  wasde_report_months:
+    missing: ["2013-10", "2019-01", "2025-10"]
+    character: "보고서 미발행 — 미국 연방정부 셧다운 기간(INFERENCE)."
+  wasde_corn_series:
+    missing: "2026-02 ~ 2026-05 (옥수수 계열만, 7개 공백)"
+    character: "원천 업로드 범위 차이. 대두유 계열 무관."
+  economic_cpiaucsl:
+    missing: ["2025-10"]
+    character: "셧다운으로 미발표(INFERENCE). 보간 금지."
+  gats_quantity_reexport:
+    latest_month: "2026-09"
+    gaps:
+      HSBO_REEXPORT: "44개월 결측 — 2016-11 ~ 2024-12 구간"
+      RSBO_4020_REEXPORT: "85개월 결측 — 2011-09 ~ 2022-12 구간"
+      RSBO_4050: "9개월 결측 — 2011-12 ~ 2012-12"
+      SBO_REEXPORT: "33개월 결측 — 2017-02 ~ 2025-12 구간"
+    character: "재수출 행이 없는 달 = 무역 부재 또는 미보고(A-086). 0으로 채우지 않음."
+  ice_volumes:
+    ICE_US_CURRENCIES_OPTIONS: "2011-01 ~ 2011-12 결측"
+    ICE_US_US_FUTURES: "2012-01 ~ 2012-12 결측"
+    character: "원본 리포트에 해당 상품 행 없음."
+  customs_gw_uploads_historical:
+    character: >-
+      906개 코드 중 630개에 내부 공백(중앙값 103개월). 파서는 5개 지표가 모두 빈 달을 건너뛰고
+      명시적 0은 보존함. 공백 = 무역 없음(INFERENCE — A-086·2026-08-28 부재 쌍 검증과 정합).
+      월 단위 API 대조는 DATA GAP.
+
+value_definitions:          # A5: 코드명이 오해를 부르는 값
+  gats_value_historical:
+    codes: ["GATS_US_SBM_EXPORT_VALUE", "GATS_US_SBO_EXPORT_VALUE", "GATS_US_SOY_EXPORT_VALUE"]
+    definition: >-
+      연간 값, 10월 1일 라벨(2016-10 ~ 2025-10). 각 값 = 업로드된 상위 10개국 행의 합
+      (scripts/ingest_gats_data.py 수출액 파서의 col_vals.sum()). 미국 전체 수출액이 아님.
+      코드명은 하위 호환 때문에 유지함.
+
+wide_file_dup_keys:         # A4: indicator_code가 없는 넓은 형식 파일의 중복 키 정의
+  customs_import:
+    key: ["price_date", "hsCode", "hsCd", "country_code", "source_name"]
+    note: >-
+      Itemtrade(JSON 필드 hsCd)·nitemtrade(XML 필드 hsCode) 혼재 — 둘 다 키에 포함. 6자리 hs_code만으로 묶으면
+      10자리 세부 품목이 다른 정상 행이 중복으로 보임(서버 실측 2026-12-07: 6자리 키 123건 vs 이 키 0건).
+
+intended_rules:             # A9: 의도된 설계 — '미래 가용'·'누수' 결함이 아님
+  intraday_lag:
+    where: "src/pipeline/asof.py RELEASE_RULES (kind=immediate, lag_days=1)"
+    rule: >-
+      CBOT 정규장 마감(14:20 ET) 뒤에 확정되는 지표(VIXCLS·TE 에너지·GDELT·GeoIntel 등)는 같은 날짜 종가 예측에
+      쓰이지 않도록 available_at = 다음 날 00:00 UTC. 장중 누수 차단 장치임.
+  collection_time_cap:
+    where: "src/pipeline/asof.py attach_asof — ingested_at 캡(전망 행·추정 초과 관측 행)"
+    rule: >-
+      release_time은 규칙 기반 추정치. API가 이미 값을 돌려줬다면 공표된 것이므로, 추정 available_at이 수집 시점을
+      넘으면 ingested_at으로 캡함(설계 지연 +1일 규칙은 보존). 의도된 동작임.
