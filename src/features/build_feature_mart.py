@@ -114,7 +114,8 @@ class Loaded:
 
 # A-271(2026-09-14): 예보 층(climate_forecast_*.parquet — price_date=발행일·lead별 다중 값)은 마트 미등재(A-263 설계).
 #   재귀 글로브가 이를 적재하면 (지표, event_time) 값충돌 게이트가 정당 차단해 readiness 잡이 죽는다.
-EXCLUDE_PREFIXES: tuple[str, ...] = ("climate_forecast", "gdelt_raw")   # gdelt_raw: 병행 비교 전용(2026-12-07)
+EXCLUDE_PREFIXES: tuple[str, ...] = ("climate_forecast", "gdelt_raw",   # gdelt_raw: 병행 비교 전용(2026-12-07)
+                                     "agtransport")   # AgTransport 운임·basis: 저장 전용(2026-12-07)
 SNAPSHOT_RE = re.compile(r"^(.*)_(\d{8})$")   # <계열>_<YYYYMMDD>.parquet 일자 스냅샷
 
 

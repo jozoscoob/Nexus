@@ -49,14 +49,33 @@ class Attribution:
     verdict: str = ""
     events: list[dict] = field(default_factory=list)
     note: str = ""
+    dropped: list[str] = field(default_factory=list)                    # 그날 자료 없어 회귀에서 뺀 요인
+    sources: dict[str, str] = field(default_factory=dict)               # 라벨 → 대체 출처 문구(EIA 비율 보정)
 
 
-def _series(frames: dict[str, pd.DataFrame], codes: list[str]) -> pd.Series:
+def _series(frames: dict[str, pd.DataFrame], codes: list[str],
+            asof: pd.Timestamp | None = None) -> pd.Series:
+    """원시 계열. 첫 코드가 동결된 TE 계열이면 TE 마지막 날짜 이후만 EIA 쌍둥이(비율 보정)로 잇는다.
+
+    `attrs["twin_from"]`에 쌍둥이 첫 날짜, `attrs["twin_note"]`에 출처 문구를 남긴다(표시용).
+    """
+    from src.forecasting.te_twin_splice import TE_TWINS, TWIN_LABEL, splice_after_te
     from src.reporting.daily_brief import _dated_series
     s = _dated_series(frames, codes)
+    twin = TE_TWINS.get(codes[0])
+    if twin and not s.empty:
+        te = _dated_series(frames, codes[:1])
+        if not te.empty:
+            tw = _dated_series(frames, [twin[0]], keep_available_at=True)
+            s = splice_after_te(te, tw, twin[1], asof=asof)
     if s.empty:
         return pd.Series(dtype=float)
-    return s.set_index("price_date")["value"].astype(float)
+    out = s.sort_values("price_date").set_index("price_date")["value"].astype(float)
+    if "source" in s.columns and (s["source"] == TWIN_LABEL).any():
+        te_last = s.loc[s["source"] == "TE", "price_date"].max()
+        out.attrs["twin_from"] = s.loc[s["source"] == TWIN_LABEL, "price_date"].min()
+        out.attrs["twin_note"] = (f"{TWIN_LABEL} — {twin[0]}×{twin[1]}, TE 마지막 {te_last:%Y-%m-%d} 이후")
+    return out
 
 
 def load_event_calendar(path: Path = CALENDAR_PATH) -> list[dict]:
@@ -82,18 +101,34 @@ def events_near(d: pd.Timestamp, events: list[dict], bdays: int = 1) -> list[dic
 
 
 def attribute_move(frames: dict[str, pd.DataFrame], d: pd.Timestamp, move_pct: float,
-                   events: list[dict] | None = None) -> Attribution:
-    """변동일 d의 대두유 변동을 교차시장 요인과 대두유 고유 잔차로 분해(계수는 d 이전 250거래일만)."""
+                   events: list[dict] | None = None, asof: pd.Timestamp | None = None) -> Attribution:
+    """변동일 d의 대두유 변동을 교차시장 요인과 대두유 고유 잔차로 분해(계수는 d 이전 250거래일만).
+
+    asof(기본 오늘): 동결된 TE 뒤에 잇는 EIA 쌍둥이 값은 available_at ≤ asof인 것만 쓴다(발행 시점 기준).
+    """
     d = pd.Timestamp(d).normalize()
+    asof = pd.Timestamp.today().normalize() if asof is None else pd.Timestamp(asof)
     att = Attribution(date=d, move_pct=float(move_pct))
     zl = _series(frames, ["CBOT_BO_CLOSE"])
     cols: dict[str, pd.Series] = {}
     labels: dict[str, str] = {}
+    dropped: list[str] = []
     for key, codes, label, _grp in FACTORS:
-        s = _series(frames, codes)
-        if len(s) > BETA_WINDOW // 2:
-            cols[key] = s
-            labels[key] = label
+        s = _series(frames, codes, asof=asof)
+        if len(s) <= BETA_WINDOW // 2:
+            continue
+        last = s.dropna().index.max()
+        if last < d:                                           # 원천 갱신 중단 — 그날 자료 없는 요인은 회귀에서 제외
+            dropped.append(f"{label}(자료 {last:%Y-%m-%d}까지)")
+            continue
+        cols[key] = s
+        labels[key] = label
+        if "twin_from" in s.attrs and d >= s.attrs["twin_from"]:
+            att.sources[label] = s.attrs["twin_note"]
+    if dropped:
+        print(f"[정보] 변동 분해 {d:%Y-%m-%d}: 그날 자료 없는 요인 회귀 제외 — {', '.join(dropped)} "
+              f"(남은 요인: {', '.join(labels.values()) or '없음'})")
+    att.dropped = dropped
     if zl.empty or not cols:
         att.note = "원시 계열 부족 — 분해 생략"
         att.events = events_near(d, events or [])
@@ -132,7 +167,9 @@ def attribute_move(frames: dict[str, pd.DataFrame], d: pd.Timestamp, move_pct: f
             if labels[k] not in suspects:
                 att.same_day[labels[k]] = float(np.expm1(x[k] / 100.0) * 100.0)
     for codes, label in REFERENCE_MARKETS:
-        s = _series(frames, codes)
+        s = _series(frames, codes, asof=asof)
+        if "twin_from" in s.attrs and d >= s.attrs["twin_from"]:
+            att.sources[label] = s.attrs["twin_note"]
         if len(s) > 2 and d in s.index:
             prev = s[s.index < d]
             if len(prev):
@@ -185,6 +222,10 @@ def render_attribution_items(att: Attribution) -> list[str]:
         items.append(f"{head}·{str(e.get('date'))[5:]}: {e.get('title_ko', '')} — {src}")
     if not [e for e in att.events if pd.Timestamp(e["date"]) <= att.date]:
         items.append("날짜가 확인된 사건 없음(사건 달력 기준) — 위 분해만으로 판단")
+    if att.dropped:
+        items.append(f"회귀 제외(그날 자료 없음): {', '.join(att.dropped)}")
+    for label, note in att.sources.items():
+        items.append(f"자료 출처: {label} — {note}")
     if att.note:
         items.append(att.note)
     return items

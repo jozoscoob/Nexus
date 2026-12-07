@@ -1345,6 +1345,7 @@ _SOURCE_BASE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("FRED 환율", ("DEXKOUS", "DEXBZUS", "DEXCHUS", "DEXMAUS")),
     ("COT", ("COT_SBO_",)),
     ("ESR 한국 대두유", ("ESR_SBO_KR_",)),
+    ("트레이딩이코노믹스(수동 업로드)", ("TE_",)),
 )
 
 
@@ -2238,6 +2239,10 @@ def build_daily_brief(
             d1_txt = _chg_html(d1) if d1 is not None else "—"
             d5_txt = _chg_html(d5) if d5 is not None else "—"
         spark = _svg_spark([float(x) for x in v.tail(8)])
+        last_d = s["price_date"].iloc[-1]
+        if not spec.get("monthly") and np.busday_count(last_d.date(), today) > DISPLAY_Z_MAX_GAP_BDAYS:
+            # 원천 갱신 중단(예: TE 수동 업로드 마지막 날) — 현재 값처럼 읽히지 않게 데이터 마지막 날짜를 붙인다
+            val += f'<span class="src">{last_d:%Y-%m-%d} 기준 · 이후 갱신 없음</span>'
         snap_rows.append(
             f'<tr><td>{spec["label"]}<span class="src">{spec["src"]}</span></td>'
             f'<td class="num">{val}</td><td>{d1_txt}</td><td>{d5_txt}</td>'

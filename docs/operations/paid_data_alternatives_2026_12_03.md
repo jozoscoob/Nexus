@@ -21,11 +21,12 @@ Method: same dates (daily) or same months (monthly). Palm converted from MYR wit
 |---|---|---|---|---|---|---|
 | WTI crude | DCOILWTICO | daily | 4,179 | 0.19% | 3.3% | 0.94 |
 | Brent crude | DCOILBRENTEU | daily | 4,268 | 1.28% | 6.3% | 0.78 |
-| Palm oil (Bursa, MYR) | PSOILUSDM (IMF) | monthly | 202 | 14.0% | – | 0.67 |
+| Palm oil (Bursa, MYR) | PPOILUSDM (IMF palm oil) | monthly | 202 | 1.9% | – | 0.96 |
 | Sunflower oil | PSUNOUSDM (IMF) | monthly | 174 | 21.3% | – | 0.80 |
 | Rapeseed (Euronext seed) | PROILUSDM (IMF rapeseed **oil**) | monthly | 202 | 42.9% | – | 0.46 |
 
 Reading:
+- Palm row corrected 2026-12-07: the 12-03 row compared palm with PSOILUSDM, which is IMF **soybean** oil (gap 14.0%, r 0.67). The palm twin is PPOILUSDM (CONFIRMED, server; source `te_to_fred_impact_2026_12_07.md` §0).
 - WTI: same instrument family; FRED can replace TE.
 - Brent: TE is the ICE front-month future, FRED is the Europe spot assessment. Fine for levels and regimes,
   not for day-to-day changes (correlation 0.78).

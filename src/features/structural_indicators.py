@@ -26,6 +26,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from src.forecasting.te_twin_splice import TE_TWINS, TWIN_LABEL, splice_after_te
+
 RAW_DIR = Path("data/raw")
 OUT_PATH = RAW_DIR / "structural_indicators.parquet"
 LB_PER_MT = 2204.62
@@ -35,7 +37,7 @@ KR_CRUDE = "KCS_1507101000"     # 관세청 식용 조대두유(10단위)
 KR_MEAL, KR_BEAN = "KCS_230400", "KCS_1201901000"   # 대두박 · 채유용 대두
 KR_YIELD_OIL, KR_YIELD_MEAL = 0.19, 0.79              # 한국 압착 수율 관례(대두 1톤 → 기름·박)
 CODES = {"CBOT_BO_CLOSE", "TE_PALM_OIL", "DEXMAUS", "TE_HEATING_OIL", "TE_SOYBEANS",
-         "WASDE_USDOM_SBO_BIODIESEL_USE", "WASDE_USDOM_SBO_TOTAL_USE"}
+         "WASDE_USDOM_SBO_BIODIESEL_USE", "WASDE_USDOM_SBO_TOTAL_USE", TE_TWINS["TE_HEATING_OIL"][0]}
 
 
 def _dates(s: pd.Series) -> pd.Series:
@@ -126,12 +128,20 @@ def build(long: pd.DataFrame) -> pd.DataFrame:
                          available_at=np.maximum(j["available_at"], j["available_at_p"]))
             frames.append(_rows("STR_SBO_PALM_SPREAD", j, "USD/MT",
                                 "대두유 정산가 − 팜유 3월물 정산가(MYR/t ÷ 공표 환율 DEXMAUS)"))
-        ho = _s(long, "TE_HEATING_OIL")
+        # TE 난방유 동결 이후 날짜만 EIA 쌍둥이 × 비율로 잇는다(te_twin_splice — TE 마지막 날짜 이하 값 불변)
+        twin_code, ratio = TE_TWINS["TE_HEATING_OIL"]
+        ho = splice_after_te(_s(long, "TE_HEATING_OIL").reset_index(),
+                             _s(long, twin_code).reset_index(), ratio).set_index("price_date")
         if not ho.empty:
             j = sbo.join(ho, how="inner", rsuffix="_h")
             j = j.assign(value=j["value"] / 100 * BIODIESEL_LB_PER_GAL - j["value_h"],
                          available_at=np.maximum(j["available_at"], j["available_at_h"]))
-            frames.append(_rows("STR_BOHO_SPREAD", j, "USD/gal", "대두유 $/lb × 7.5 − 난방유 $/gal"))
+            twin = j["source"] == TWIN_LABEL
+            frames.append(_rows("STR_BOHO_SPREAD", j[~twin], "USD/gal", "대두유 $/lb × 7.5 − 난방유 $/gal"))
+            if twin.any():
+                frames.append(_rows("STR_BOHO_SPREAD", j[twin], "USD/gal",
+                                    f"대두유 $/lb × 7.5 − 난방유 $/gal · 난방유 {TWIN_LABEL}"
+                                    f"({twin_code}×{ratio}, TE 마지막 날짜 이후)"))
         soy = _s(long, "TE_SOYBEANS")
         if not soy.empty:
             j = sbo.join(soy, how="inner", rsuffix="_s")

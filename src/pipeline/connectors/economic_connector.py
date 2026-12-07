@@ -31,7 +31,9 @@ BOK_BASE  = "https://ecos.bok.or.kr/api/StatisticSearch"
 OUTPUT_DIR = "data/raw"
 # 개정되지 않는 일별 시장 지표 — 최초 발표본(ALFRED) 요청이 무의미하고, VIXCLS는 vintage가 3,980개라
 # output_type=4 상한(2,000)을 넘어 매일 400을 받았다(2026-11-26 확인). 표준 요청으로 바로 받는다.
-FRED_NO_VINTAGE = {"VIXCLS", "DCOILBRENTEU", "DCOILWTICO"}
+# 2026-12-07: 표준 요청 응답의 realtime_start는 **요청일**이다(게시일 아님) → 이 계열은 release_time을
+#   비워 asof.py 규칙(DCOIL·DDFUEL·DHOIL·DGAS·VIXCLS)이 추정하게 한다(te_to_fred_impact_2026_12_07 §0-2).
+FRED_NO_VINTAGE = {"VIXCLS", "DCOILBRENTEU", "DCOILWTICO", "DDFUELNYH", "DHOILNYH", "DGASNYH"}
 FRED_UNITS = {
     "FEDFUNDS": "%",
     "CPIAUCSL": "index (1982–1984=100)",
@@ -46,6 +48,15 @@ FRED_UNITS = {
     "PSOILUSDM": "USD/MT",      # IMF 대두유
     "PROILUSDM": "USD/MT",      # IMF 유채유
     "PSUNOUSDM": "USD/MT",      # IMF 해바라기유
+    "PPOILUSDM": "USD/MT",      # IMF 팜유 — PSOILUSDM은 대두유이며 팜유 짝은 이 계열(§0-1)
+    # EIA 뉴욕항 일별 현물(TE 난방유·휘발유 대체) — 주 단위 게시, 개정 없음
+    "DDFUELNYH": "USD/gal",     # 초저유황 디젤
+    "DHOILNYH": "USD/gal",      # 2호 난방유
+    "DGASNYH": "USD/gal",       # 일반 휘발유
+    # 단위 환산용 환율(normalize_te_units.py) — H.10 일별
+    "DEXUSEU": "USD/EUR",
+    "DEXCAUS": "CAD/USD",
+    "DEXINUS": "INR/USD",
 }
 
 
@@ -112,13 +123,15 @@ def fetch_fred_series(series_id: str, start: str, end: str) -> pd.DataFrame:
         "realtime_end": "9999-12-31",
         "output_type": "4",               # 4 = initial release only
     }
-    if series_id in FRED_NO_VINTAGE:
+    used_alfred = series_id not in FRED_NO_VINTAGE
+    if not used_alfred:
         params = {k: v for k, v in params.items() if k not in ("realtime_start", "realtime_end", "output_type")}
     data = _fetch(FRED_BASE, params)
     obs = data.get("observations", [])
-    if not obs and "output_type" in params:
+    if not obs and used_alfred:
         # ALFRED 파라미터를 지원하지 않는 응답이면 표준 요청으로 폴백
         print(f"[정보] FRED {series_id}: ALFRED 응답 없음 — 표준 요청으로 재시도")
+        used_alfred = False
         data = _fetch(FRED_BASE, {k: v for k, v in params.items()
                                   if k not in ("realtime_start", "realtime_end", "output_type")})
         obs = data.get("observations", [])
@@ -131,7 +144,11 @@ def fetch_fred_series(series_id: str, start: str, end: str) -> pd.DataFrame:
         print(f"[경고] FRED {series_id} 컬럼 누락: {missing}")
         return pd.DataFrame()
 
-    keep = ["date", "value"] + [c for c in ("realtime_start",) if c in df.columns]
+    # 표준 요청의 realtime_start는 요청일이라 게시일로 쓰면 전 행이 '오늘 공개'가 된다
+    # (Brent 2010~ 4,280행이 2026-12-04 가용 → mart 0행). ALFRED 응답일 때만 실측 게시일로 채택.
+    keep = ["date", "value"] + [c for c in ("realtime_start",) if used_alfred and c in df.columns]
+    if not used_alfred:
+        print(f"[정보] FRED {series_id}: 표준 요청 — release_time 비움(asof 규칙 추정)")
     df = df[keep].copy()
     df = df.rename(columns={"date": "price_date"})
     df["price_date"] = pd.to_datetime(df["price_date"])
@@ -439,10 +456,14 @@ def run(start_date: str | None = None, end_date: str | None = None) -> None:
         # 추후 BCRA(아르헨티나 중앙은행) API 또는 IMF IFS API로 대체 예정 (MEMORY D-002)
         _safe(fetch_fred_series, "DEXCHUS", start, end, label="FRED DEXCHUS (CNY/USD)"),
         _safe(fetch_fred_series, "DEXMAUS", start, end, label="FRED DEXMAUS (MYR/USD)"),
+        # 2026-12-07: TE 단위 환산(normalize_te_units.py)용 — DEXBZUS와 같은 ALFRED 경로
+        *[_safe(fetch_fred_series, s, start, end, label=f"FRED {s} (단위 환산 환율)")
+          for s in ("DEXUSEU", "DEXCAUS", "DEXINUS")],
         # ── 시장 리스크 ────────────────────────────────────────────────────────
         _safe(fetch_fred_series, "VIXCLS",  start, end, label="FRED VIXCLS"),
         *[_safe(fetch_fred_series, s, start, end, label=f"FRED {s} (TE 대체)")
-          for s in ("DCOILBRENTEU", "DCOILWTICO", "PSOILUSDM", "PROILUSDM", "PSUNOUSDM")],
+          for s in ("DCOILBRENTEU", "DCOILWTICO", "PSOILUSDM", "PROILUSDM", "PSUNOUSDM",
+                    "PPOILUSDM", "DDFUELNYH", "DHOILNYH", "DGASNYH")],
         # ── 한국 수입 통계 (KOSIS — 연결 확인만; 실 데이터는 data.go.kr 전환 예정) ──
         _safe(fetch_kosis_cpi_korea, label="KOSIS CPI_KOREA (DT_1J22003)"),
     ]
