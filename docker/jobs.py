@@ -53,6 +53,13 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
     # 승인자 수동 업로드 PDF(FAO AMIS·GAIN·WASDE)의 Codex 요약(2026-12-03) — 신규·변경분만, 검토 항목은 날짜 폴더로
     "codex_summarize": ([[PY, "scripts/codex_prepare.py", "summarize"], [PY, "scripts/codex_remote.py", "summarize"],
                          [PY, "scripts/codex_review_log.py", "summarize"]], False),
+    # USDA FAS GAIN 월간 수집(승인자 지시 2026-12-07) — Biofuels·Oilseeds 신규 보고서 수집→요약→판독→시계열,
+    # 이어서 Codex 요약 단계(신규 PDF만). 매월 첫 영업일 08:00 KST(n8n nexus_gain_monthly)
+    "gain_monthly": ([[PY, "scripts/fetch_gain_reports.py"], [PY, "scripts/gain_postprocess.py"],
+                      [PY, "scripts/ingest_gain_pdf.py", "--incremental"],
+                      [PY, "scripts/build_unstructured_timeseries.py"],
+                      [PY, "scripts/codex_prepare.py", "summarize"], [PY, "scripts/codex_remote.py", "summarize"],
+                      [PY, "scripts/codex_review_log.py", "summarize"]], False),
     # 일별 시장 인텔리전스(승인자 지시 2026-12-07) — PC Codex 자동화를 서버로 이관, 매일 05:00 KST(n8n)
     "codex_market": ([[PY, "scripts/codex_prepare.py", "market"], [PY, "scripts/codex_remote.py", "market"]], False),
     # GDELT 원시 파일 병행 수집(섀도, 2026-12-08~21) — data/shadow 전용, 점수·경보 미사용
