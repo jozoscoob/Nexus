@@ -1267,6 +1267,16 @@ causal_edges:
     ref: docs/research_desk/2026-09/market_structure_update_2026_09_25.md
     locator: '§3 6-1~6-2 · 검증 ①-9 — MPOB 2026-08 통계(발표 2026-09-10)'
     note: '말레이시아 총재고 2.82 Mt(+7.48% m/m) · CPO 재고 1.64 Mt(+15.2%) · 생산 1.81 Mt(+1.39%) · 수출 1.29 Mt(−7.50%) — 재고 압력은 CPO 하방·스프레드 확대 요인이나 FAO 8월 지수의 팜유 강세(엘니뇨 우려·수입 수요)와 시차 대조 필요'
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/08/26.08_Indonesia_Oilseeds and Products Update.pdf'
+    locator: 'USDA FAS GAIN ID2026-0030 (2026-08-05) p.1'
+    exact_quote: 'projected to raise domestic palm oil consumption by 11 percent to 25.3 million metric tons (MMT), reducing exportable supplies to 23.1 MMT in 2026/27'
+    note: 'B50 전환으로 국내 팜유 소비가 11% 늘어 MY2026/27 수출 가능량이 23.1백만 톤으로 줄어듦 (CPO 내수 증가·수출 감소 단계 직접 지지) — 원문 https://apps.fas.usda.gov/newgainapi/api/Report/DownloadReportByFileName?fileName=Oilseeds%20and%20Products%20Update_Jakarta_Indonesia_ID2026-0030 (GAIN 백필 2026-12-07 · 후보 근거, 엣지 상태 불변)'
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/12/26.12_Indonesia_Oilseeds and Products Update.pdf'
+    locator: 'USDA FAS GAIN ID2026-0048 (2026-12-03) p.3'
+    exact_quote: 'Post maintains its MY 2026/27 palm oil domestic use forecast at 25.3 MMT, 11 percent higher than 2025/26 on increased biodiesel use.'
+    note: 'B50으로 팜유 내수가 11% 늘고 수출이 20% 줄 전망. CE-002의 앞 두 단계(CPO 내수 증가·수출 감소)를 명시적으로 뒷받침하며, 마지막 SBO 단계는 다루지 않음 — 원문 https://apps.fas.usda.gov/newgainapi/api/Report/DownloadReportByFileName?fileName=Oilseeds%20and%20Products%20Update_Jakarta_Indonesia_ID2026-0048 (GAIN 백필 2026-12-07 · 후보 근거, 엣지 상태 불변)'
 - edge_id: CE-003
   label_ko: 아르헨티나 수출세 인상 → 수출 채산성 악화 → 글로벌 공급 감소 → 국제가 상승
   category: 정책·규제
@@ -1614,6 +1624,16 @@ causal_edges:
     locator: 'Kyriazis 2024, Economies 12:57, p.9 (doc14)'
     exact_quote: 'a non-negligible absorber of spillover impacts during the pandemic and the Russia–Ukraine conflict'
     note: '러우 전쟁기 해바라기유 대외 연결성 40% 직전 상승, 대두유는 흡수자 — 충격이 대체유→대두유로 들어오는 기제 근거. 월간 평활 경로라 선후행 주장 금지 (R-046 · 2026-11-19 승인)'
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/09/26.09_China_Oilseeds and Products Update.pdf'
+    locator: 'USDA FAS GAIN CH2026-0113 (2026-09-04) p.16'
+    exact_quote: 'India''s soybean oil imports climbed during the first half of 2026, due to export disruptions in sunflower seed oil caused by the Russia-Ukraine conflict'
+    note: '러·우 전쟁에 따른 해바라기유 수출 차질로 인도가 대두유 수입을 늘린 사례로, 해바라기유 차단 → SBO 대체 수요 고리에 부합함 — 원문 https://apps.fas.usda.gov/newgainapi/api/Report/DownloadReportByFileName?fileName=Oilseeds%20and%20Products%20Update_Beijing_China%20-%20People%27s%20Republic%20of_CH2026-0113 (GAIN 백필 2026-12-07 · 후보 근거, 엣지 상태 불변)'
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/09/26.09_Turkiye_Oilseeds and Products Semi-Annual.pdf'
+    locator: 'USDA FAS GAIN TU2026-0022 (2026-09-23) p.3'
+    exact_quote: 'However, as of August 2026, these imports have come to a standstill due to the attacks on cargo vessels in the Black Sea region.'
+    note: '흑해 화물선 공격으로 러·우크라이나산 조해바라기유의 튀르키예 수입이 중단됨. 흑해 교란이 해바라기유 수출을 막는 고리를 확인함 — 원문 https://apps.fas.usda.gov/newgainapi/api/Report/DownloadReportByFileName?fileName=Oilseeds%20and%20Products%20Semi-Annual_Ankara_Turkiye_TU2026-0022 (GAIN 백필 2026-12-07 · 후보 근거, 엣지 상태 불변)'
 - edge_id: CE-015
   label_ko: CPO-SBO 스프레드 확대(>$175/MT) → 팜유 대체 → SBO 수요 감소 → 하락 압력
   category: 시장 구조
@@ -1889,6 +1909,11 @@ causal_edges:
       locator: 'Cordeiro Junior 외 2025, p.13 (doc19)'
       exact_quote: 'from 2021 it was observed the absence of revealed comparative advantages'
       note: '미국 대두유 RCA<1(2021~) — 재생디젤 국내 흡수로 수출 비교우위 소멸과 정합. 금액 기준 지표 (R-046 · 2026-11-19 승인)'
+    - source_type: research_doc
+      ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/09/26.09_India_Oilseeds and Products Update.pdf'
+      locator: 'USDA FAS GAIN IN2026-0047 (2026-09-03) p.9'
+      exact_quote: 'U.S. soybean oil imports, by contrast, have declined, reflecting higher freight costs and growing domestic demand for biofuels.'
+      note: '미국 바이오연료 내수 수요 증가로 인도의 미국산 대두유 수입이 감소함 (내수 전용화→수출 여력 축소) — 원문 https://apps.fas.usda.gov/newgainapi/api/Report/DownloadReportByFileName?fileName=Oilseeds%20and%20Products%20Update_New%20Delhi_India_IN2026-0047 (GAIN 백필 2026-12-07 · 후보 근거, 엣지 상태 불변)'
 - edge_id: CE-023
   label_ko: "브라질 바이오디젤 의무 인상(B15→B16) → 내수 압착 흡수 → 수출 잉여 축소 → 국제가 상승"
   category: "정책·규제"
@@ -1931,6 +1956,11 @@ causal_edges:
       locator: 'Cordeiro Junior 외 2025, p.13 (doc19)'
       exact_quote: 'with the reduction in the biodiesel mandate, the national crushing industry relocated this product to the international market'
       note: '양방향 증거 — 2008 의무화 이후 브라질 대두유 RCA 하락, 2020 의무 완화 후 수출 재배치. RCA는 금액 기준(물량 해석 금지)·인과는 2차 서술이라 candidate 유지 (R-046 · 2026-11-19 승인)'
+    - source_type: research_doc
+      ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/10/26.10_Brazil_Oilseeds and Products Update.pdf'
+      locator: 'USDA FAS GAIN BR2026-0045 (2026-10-22) p.12'
+      exact_quote: 'The projected decline reflects the tighter supply availability due to a stronger domestic demand, supported by the anticipated increase in Brazil''s mandatory biodiesel blending rate.'
+      note: '바이오디젤 의무 상향으로 내수가 늘어 MY2026/27 대두유 수출이 15% 감소할 전망임 (내수 흡수→수출 잉여 축소) — 원문 https://apps.fas.usda.gov/newgainapi/api/Report/DownloadReportByFileName?fileName=Oilseeds%20and%20Products%20Update_Brasilia_Brazil_BR2026-0045 (GAIN 백필 2026-12-07 · 후보 근거, 엣지 상태 불변)'
 - edge_id: CE-024
   label_ko: "한국 압착 채산성 악화(대두박가 압박) → 국내 압착 축소 → 조유 수입 수요 증가 → 한국 수입 CIF 상방"
   category: "시장 구조"
