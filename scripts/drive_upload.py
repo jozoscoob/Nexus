@@ -127,17 +127,49 @@ def upload(day: str, extra: list[Path]) -> int:
     return 0
 
 
+VAULT_SRC = ROOT / "data" / "vault_view" / "Nexus"
+VAULT_DST = os.environ.get("NEXUS_VAULT_DRIVE_PATH", "Obsidian 볼트 (서버 자동)/Nexus")
+
+
+def sync_vault() -> int:
+    """볼트 보기 → Drive 미러(승인자 지시 2026-12-07 — 노트북 작업 스케줄러 'Nexus Vault Sync' 대체).
+
+    앱이 만든 폴더에만 쓸 수 있으므로(drive.file) 승인자 볼트 폴더가 아닌 별도 폴더에 미러한다.
+    승인자가 이 'Nexus' 폴더를 Obsidian 볼트 안으로 옮기면 NEXUS_VAULT_FOLDER_ID(옮긴 폴더 ID)로 계속 갱신된다.
+    """
+    if not (VAULT_SRC / ".nexus_managed").is_file():
+        print("[경고] 볼트 보기 없음 — vault_export가 먼저 실행돼야 함, Drive 볼트 미러 건너뜀")
+        return 0
+    folder_id = os.environ.get("NEXUS_VAULT_FOLDER_ID", "")
+    dst = [f"{REMOTE}:", "--drive-root-folder-id", folder_id] if folder_id else [f"{REMOTE}:{VAULT_DST}"]
+    if DRY_RUN:
+        print(f"[정보] (시험) 볼트 미러 → {dst[0]}{'(폴더 ID 지정)' if folder_id else ''}")
+        return 0
+    r = _rclone("sync", str(VAULT_SRC), *dst, "--exclude", ".obsidian-template/**")
+    if r.returncode:
+        print(f"[오류] Drive 볼트 미러 실패: {r.stderr.strip()[-400:]}")
+        return 1
+    n = sum(1 for _ in VAULT_SRC.rglob("*.md"))
+    print(f"[완료] Drive 볼트 미러 — 노트 {n}개 → {'지정 폴더' if folder_id else VAULT_DST}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--date")
     ap.add_argument("--category", help="Drive 최상위 분류(기본 G1 · 'Codex 검토')")
     ap.add_argument("--backfill-month")
+    ap.add_argument("--vault", action="store_true", help="볼트 보기를 Drive에 미러")
     ap.add_argument("--extra", action="append", default=[], help="추가로 훑을 G1 보고서 폴더(백필용)")
     a = ap.parse_args()
     global CATEGORY
     CATEGORY = a.category or CATEGORY
+    if a.vault:
+        CATEGORY = "vault"   # G1 보류 대상 아님
     if not _ready():
         return 0
+    if a.vault:
+        return sync_vault()
     extra = [Path(x) for x in a.extra]
     if a.backfill_month:
         days = sorted({_kst_day(p) for base in [PIPE, *extra] for pat in G1_PATTERNS for p in base.glob(pat)}

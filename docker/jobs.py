@@ -61,7 +61,8 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
     "pipeline_summary": ([[PY, "scripts/pipeline_summary.py", "daily"]], False),
     # 보고서 Google Drive 저장(승인자 승인 2026-11-26) — 날짜별 폴더, 링크는 메일에. rclone 미설정이면 건너뜀(비치명)
     "drive_upload": ([[PY, "scripts/drive_upload.py"],
-                      [PY, "scripts/drive_upload.py", "--category", "Codex 검토"]], False),
+                      [PY, "scripts/drive_upload.py", "--category", "Codex 검토"],
+                      [PY, "scripts/drive_upload.py", "--vault"]], False),
     "weekly_summary": ([[PY, "scripts/pipeline_summary.py", "weekly"]], False),
     # TE 시세 xlsx 증분 갱신(TRADING_ECONOMICS_API_KEY) → 정형화 — Actions te_xlsx_update.yml 대체
     "te_update": ([[PY, "scripts/update_te_xlsx_from_api.py", "--mode", "snapshot"],
