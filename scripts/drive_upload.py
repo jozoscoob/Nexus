@@ -28,6 +28,7 @@ PIPE = ROOT / "reports" / "pipeline"
 REMOTE = os.environ.get("NEXUS_DRIVE_REMOTE", "nexusdrive")
 CATEGORY = os.environ.get("NEXUS_DRIVE_CATEGORY", "G1")
 REVIEW_CATEGORY = "Codex 검토"   # 승인자 지시(2026-12-03) — 승인 필요·불명확 항목 날짜 폴더 사본
+DOCS_CATEGORY = "운영 문서"      # 승인자 지시(2026-12-07) — 그날 작성한 운영 문서를 Drive로 전달
 DRY_RUN = os.environ.get("NEXUS_DRIVE_DRY_RUN") == "1"
 KST = ZoneInfo(os.environ.get("TZ", "Asia/Seoul"))
 G1_PATTERNS = ("g1_variable_importance_*_ko.html", "g1_variable_importance_*_en.html",
@@ -64,6 +65,9 @@ def _collect(day: str, extra: list[Path]) -> list[tuple[Path, str]]:
         y, m, d = day.split("-")
         rdir = ROOT / "reports" / "codex_review" / y / m / d
         return [(p, p.name) for p in sorted(rdir.glob("*.md"))] if rdir.is_dir() else []
+    if CATEGORY == DOCS_CATEGORY:   # docs/operations/*_YYYY_MM_DD.md — 그날 작성한 운영 문서 사본
+        y, m, d = day.split("-")
+        return [(p, p.name) for p in sorted((ROOT / "docs" / "operations").glob(f"*_{y}_{m}_{d}.md"))]
     """(원본 경로, Drive 파일명) — G1 원본은 이름 그대로, 날짜 없는 파일은 날짜를 붙여 보존."""
     out: list[tuple[Path, str]] = []
     for base in [PIPE, *extra]:
@@ -120,7 +124,9 @@ def upload(day: str, extra: list[Path]) -> int:
         return 1
     url = _folder_url(parent, folder)
     OPS.mkdir(parents=True, exist_ok=True)
-    (OPS / (f"drive_links_{day}.json" if CATEGORY == "G1" else f"drive_links_review_{day}.json")).write_text(json.dumps(
+    link_name = {"G1": f"drive_links_{day}.json", DOCS_CATEGORY: f"drive_links_docs_{day}.json"}.get(
+        CATEGORY, f"drive_links_review_{day}.json")
+    (OPS / link_name).write_text(json.dumps(
         {"date": day, "folder_url": url, "files": [n for _, n in files]}, ensure_ascii=False, indent=1),
         encoding="utf-8")
     print(f"[완료] Drive {parent}/{folder} — {len(files)}개 파일 · 폴더 {url or '(링크 확인 실패)'}")
