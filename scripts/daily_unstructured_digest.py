@@ -222,6 +222,28 @@ NOTE_BUDGET = 2400                                         # A-284: 한국어 �
 DESC_CHARS = 400                                           # A-284: 요약 저장 160→400자(승인자 지시 — 본문 근거 보존)
 _TAG_RE = re.compile(r"<[^>]+>")
 
+# S-VALID(Codex 2026-12-07): Perplexity 프록시가 연도(2025·2026)·순번(1·11·12)을 값으로 오추출하는
+# 사례 — 물리·정의 범위 밖 값은 결측으로 바꾸고 원값은 note에 남긴다(추정 보정 금지).
+VALUE_RANGES: dict[str, tuple[float, float]] = {
+    "BRAZIL_HARVEST_PROGRESS": (0.0, 100.0),   # 수확 진척률 %
+    "WASDE_CONSENSUS_SCORE": (-1.0, 1.0),      # src/semantic/metrics.yaml 정의 범위
+    "BCAA": (5.0, 1000.0),                     # 식물성유 탱커 운임 USD/MT — 보수적 범위(연도형·1.0 차단)
+}
+
+
+def validate_signal_value(indicator: str, value: object, note: str) -> tuple[object, str]:
+    """정의 범위 밖 값 → (NaN, '[범위 밖 원값 v → 결측] note'). 범위 미정의·비수치·결측은 그대로."""
+    bounds = VALUE_RANGES.get(indicator)
+    if bounds is None:
+        return value, note
+    try:
+        v = float(value)                                      # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return value, note
+    if pd.isna(v) or bounds[0] <= v <= bounds[1]:
+        return value, note
+    return float("nan"), f"[범위 밖 원값 {v:g} → 결측] {note}"
+
 # ── A-284(검증 4): 기사별 한국어 헤드라인 — 다이제스트 단계에서 1회 생성·캐시·커밋 ──────────
 # 모델: 승인자 지정 gpt-5.6-luna(추론 xhigh — 독해·번역 정확도 최우선). 실패·키 부재는 원제 폴백(비치명).
 # 비용 통제: 기사당 1회(hashlib 캐시 커밋) · 일 상한 KO_HEADLINE_DAILY_CAP(기본 60) · 배치 호출(지표당 1회).
@@ -654,11 +676,14 @@ def main() -> int:
         if recent.empty:
             continue
         for _, r in recent.iterrows():
+            value, note = validate_signal_value(
+                str(r["indicator_code"]), r.get("value"),
+                str(r.get("note", "") or "")[:900])          # A-284: 산문 근거 보존(구 400)
             rows.append({
                 "indicator": str(r["indicator_code"]),
                 "date": str(pd.Timestamp(r["price_date"]).date()),
-                "value": r.get("value"),
-                "note": str(r.get("note", "") or "")[:900],   # A-284: 산문 근거 보존(구 400)
+                "value": value,
+                "note": note,
                 "source": str(r.get("source_name", "") or ""),
             })
 
