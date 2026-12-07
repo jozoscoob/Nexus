@@ -105,3 +105,5 @@ data/snapshots/codex_backup/
 reports/ops/codex_proposals_*
 # GDELT 병행 수집(섀도) 산출 — 재생성 가능
 data/shadow/
+# GAIN 수집 상태(해시 캐시·카탈로그) — 서버·PC별 로컬 상태, 재생성 가능
+data/raw/USDA/FAS/GAIN/.fetch_state/
