@@ -212,6 +212,64 @@ def prepare_summarize(limit: int = 12) -> dict:
     return {"documents": len(items)}
 
 
+MARKET_ROLES = [".claude/agents/p105-news-sentiment.md", ".claude/agents/p101-commodity-analyst.md",
+                ".claude/agents/c08-data-quality-validator.md"]
+MARKET_SKILL_DIR = ".agents/skills/nexus-pipeline-verification"
+SIGNAL_DAYS = 7
+
+
+def _latest(pattern: str, n: int = 1) -> list[Path]:
+    return sorted(ROOT.glob(pattern), key=lambda f: f.stat().st_mtime)[-n:]
+
+
+def prepare_market() -> dict:
+    """일별 시장 인텔리전스 입력(승인자 지시 2026-12-07 — PC Codex 자동화의 서버 이관).
+
+    서버가 이미 만든 산출물만 넘긴다(두 번째 수집기 없음): 최신 다이제스트·RSS 수집 매니페스트·
+    최근 7일 비정형 신호·실행 요약·G1 경보·직전 시장 보고서·역할 파일. 웹 검색은 Codex가 직접 한다.
+    """
+    dst = _fresh_dir(WORK / "inputs" / "market")
+    _fresh_dir(WORK / "out" / "market")
+    files: list[str] = []
+
+    def _copy(src: Path) -> None:
+        rel = src.relative_to(ROOT)
+        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst / rel)
+        files.append(str(rel).replace("\\", "/"))
+
+    for f in (_latest("reports/market/daily_unstructured_digest_*.md", 2)
+              + _latest("reports/pipeline/rss_collection_manifest*.json")
+              + _latest("reports/ops/daily_summary_*.json")
+              + _latest("reports/pipeline/g1_alert_2*.md")
+              + _latest("reports/market/*_soybean_oil_web_intelligence.md")):
+        _copy(f)
+    for rel in MARKET_ROLES:
+        if (ROOT / rel).is_file():
+            _copy(ROOT / rel)
+    skill = ROOT / MARKET_SKILL_DIR
+    if skill.is_dir():
+        for f in skill.rglob("*.md"):
+            _copy(f)
+    sig = ROOT / "data" / "processed" / "unstructured_daily_signals.csv"
+    if sig.is_file():
+        df = pd.read_csv(sig)
+        cutoff = (date.today() - timedelta(days=SIGNAL_DAYS)).isoformat()
+        out = dst / "data" / "processed" / "unstructured_daily_signals_7d.csv"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        df[df["date"].astype(str) >= cutoff].to_csv(out, index=False)
+        files.append("data/processed/unstructured_daily_signals_7d.csv")
+    digest_today = (ROOT / "reports" / "market" / f"daily_unstructured_digest_{date.today()}.md").is_file()
+    manifest = {"stage": "market", "date": str(date.today()), "digest_for_today": digest_today, "files": files,
+                "report_path": f"reports/market/{date.today()}_soybean_oil_web_intelligence.md"}
+    (WORK / "inputs" / "manifest_market.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1),
+                                                            encoding="utf-8")
+    if not digest_today:
+        print("[경고] 오늘 날짜 다이제스트 없음 — 시장 보고서는 직전 다이제스트로 작성되며 보고서에 명시됨")
+    print(f"[완료] Codex 입력 준비(시장 인텔리전스) — 입력 {len(files)}건")
+    return manifest
+
+
 if __name__ == "__main__":
     stage = sys.argv[1] if len(sys.argv) > 1 else ""
     for d in ("inputs", "staging", "out", "queue", "logs"):
@@ -224,5 +282,7 @@ if __name__ == "__main__":
         prepare_investigate()
     elif stage == "summarize":
         prepare_summarize()
+    elif stage == "market":
+        prepare_market()
     else:
-        raise SystemExit("[오류] 사용법: codex_prepare.py data|semantic|investigate")
+        raise SystemExit("[오류] 사용법: codex_prepare.py data|semantic|investigate|summarize|market")

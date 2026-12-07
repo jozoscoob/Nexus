@@ -53,6 +53,8 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
     # 승인자 수동 업로드 PDF(FAO AMIS·GAIN·WASDE)의 Codex 요약(2026-12-03) — 신규·변경분만, 검토 항목은 날짜 폴더로
     "codex_summarize": ([[PY, "scripts/codex_prepare.py", "summarize"], [PY, "scripts/codex_remote.py", "summarize"],
                          [PY, "scripts/codex_review_log.py", "summarize"]], False),
+    # 일별 시장 인텔리전스(승인자 지시 2026-12-07) — PC Codex 자동화를 서버로 이관, 매일 05:00 KST(n8n)
+    "codex_market": ([[PY, "scripts/codex_prepare.py", "market"], [PY, "scripts/codex_remote.py", "market"]], False),
     "codex_investigate": ([[PY, "scripts/codex_prepare.py", "investigate"],
                            [PY, "scripts/codex_remote.py", "investigate"]], False),
     # 메일 본문 생성(실행 요약·주간 요약) — n8n이 응답의 마지막 줄 JSON을 메일로 보냄
@@ -100,7 +102,8 @@ if ROLE == "verifier":
     JOBS = {"codex_verify_data": ([[PY, "scripts/codex_verifier.py", "data"]], False),
             "codex_verify_semantic": ([[PY, "scripts/codex_verifier.py", "semantic"]], False),
             "codex_verify_investigate": ([[PY, "scripts/codex_verifier.py", "investigate"]], False),
-            "codex_verify_summarize": ([[PY, "scripts/codex_verifier.py", "summarize"]], False)}
+            "codex_verify_summarize": ([[PY, "scripts/codex_verifier.py", "summarize"]], False),
+            "codex_verify_market": ([[PY, "scripts/codex_verifier.py", "market"]], False)}
 REPO = os.environ.get("NEXUS_REPO", "/repo")
 RUNNER_TOKEN = os.environ.get("VERIFIER_TOKEN" if ROLE == "verifier" else "RUNNER_TOKEN", "")
 LOG_DIR = Path(os.environ.get("JOB_LOG_DIR", str(Path(REPO) / "docker" / "logs")))

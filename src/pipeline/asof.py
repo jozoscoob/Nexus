@@ -202,6 +202,15 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
                              note="FAS ESR 주간 수출판매 — 대상주 다음 목요일 08:30 ET"),
     "FAOSTAT_":  ReleaseRule("annual_on", month=7, day=1, revises=True,
                              note="FAOSTAT 연간 — 이듬해 중반 공개. 보수적 추정"),
+    # 2026-12-07 ERS 생산비·농가재무(usda_ers_costs.py). 연간 자료, 개정 있음(vintage 미제공)
+    "ARMS_":     ReleaseRule("annual_on", month=12, day=20, revises=True,
+                             note="ERS ARMS — 대상연도 익년 12월 10~18일 DB 갱신(2019~2024 실적). "
+                                  "보수적으로 12/20"),
+    "ERS_CCR_":  ReleaseRule("annual_on", month=11, day=15, revises=True,
+                             note="ERS Commodity Costs and Returns — 익년 가을 갱신(2025분 2026-11-10). "
+                                  "보수적으로 11/15"),
+    "ERS_COPF_": ReleaseRule("immediate", revises=True,
+                             note="ERS 생산비 전망 — 커넥터가 수집 시점을 release_time으로 명시"),
 
     # ── 무역통계 ───────────────────────────────────────────────────────────
     "CUSTOMS_":  ReleaseRule("monthly_on_day", day=15, revises=True,

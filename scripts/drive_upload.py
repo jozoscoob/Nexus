@@ -73,6 +73,9 @@ def _collect(day: str, extra: list[Path]) -> list[tuple[Path, str]]:
         p = OPS / name.format(d=day)
         if p.is_file():
             out.append((p, p.name))
+    market = ROOT / "reports" / "market" / f"{day}_soybean_oil_web_intelligence.md"   # 서버 Codex 시장 보고서
+    if market.is_file():
+        out.append((market, market.name))
     summ = OPS / f"daily_summary_{day}.json"
     if summ.is_file():
         out.append((summ, f"run_summary_{day}.json"))

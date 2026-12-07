@@ -94,6 +94,36 @@ SUMMARIZE_PROMPT = COMMON + (
 )
 
 
+MARKET_PROMPT = (
+    "You are the daily soybean-oil market intelligence analyst for the Nexus procurement project, running in an "
+    "isolated server container on a fixed schedule (this replaces a laptop automation, so it must work unattended). "
+    "Layout: /work/inputs/market is READ-ONLY input prepared by the pipeline; write only under /work/out/market. "
+    "You may use the web search tool; you cannot fetch pages directly, so cite the URL and date the search shows. "
+    "Use the installed skills $soybean-oil-web-intelligence (sources, provenance, publication vs event dates) and "
+    "$soybean-oil-rfq-brokerage (market mechanisms, evidence standards). Read the role files under "
+    "/work/inputs/market/.claude/agents/ (P1-05 news and sentiment, P1-01 commodity analyst, C-08 data quality) and, "
+    "if present, the nexus-pipeline-verification skill under /work/inputs/market/.agents/. Independent agents are "
+    "not available here: apply each role's criteria yourself and label it 'role-guided review'. Never claim a "
+    "review ran without evidence.\n"
+    "STEPS: (1) Read /work/inputs/market/manifest_market.json. C-08 check first: is there a digest for today "
+    "(digest_for_today), its run date, the RSS collection manifest (per-feed counts) and the daily summary; report "
+    "missing or stale artifacts explicitly and use endpoint counts only from a manifest of the same run date. "
+    "(2) P1-01 framing: soybean oil first, then soybeans/meal/crush, competing oils (palm, sunflower, rapeseed), "
+    "biofuel policy (RFS, 45Z, Indonesia/Brazil mandates), weather in key origins, trade and logistics. "
+    "(3) P1-05: search the web for news from the last 48 hours on those topics; keep publication and event dates, "
+    "URLs, deduplicate overlapping reports; record searches that returned nothing. (4) Combine the verified web "
+    "evidence with the pipeline digest and 7-day signals. (5) Write 3-5 market observations for human review, "
+    "each separating observed evidence, attributed estimates and your inference, with dated links. Never produce "
+    "Buy/Hold or any trading instruction; never rely on model outputs whose quality gate failed. Write '정보 없음' "
+    "for facts you cannot establish.\n"
+    "OUTPUT: write the full report to /work/out/market/market_report.md in Korean (headings may keep English "
+    "terms), with sections: 실행 정보(KST date, run start, inputs used); 수집·검토 상태(digest/manifest coverage, "
+    "per-feed successes/failures where verified, searches done); 시장 관찰 3~5건; 출처 목록(URL, publisher, "
+    "publication date, event date); 역할별 검토 근거(P1-05, P1-01, C-08 — role-guided); 공백·차단 사항. Then print "
+    "a 5-line Korean brief to stdout: date, top changes, blockers.\n"
+)
+
+
 def _codex_ready() -> bool:
     auth = Path(os.environ.get("CODEX_HOME", "/root/.codex")) / "auth.json"
     return bool(shutil.which("codex")) and auth.is_file() and auth.stat().st_size > 0
@@ -110,8 +140,11 @@ def run(stage: str) -> int:
         print(f"[경고] codex CLI 또는 로그인 없음 — {stage} 검증 미실행")
         return 0
     prompt = {"data": DATA_PROMPT, "semantic": SEMANTIC_PROMPT, "investigate": INVESTIGATE_PROMPT,
-              "summarize": SUMMARIZE_PROMPT}[stage]
-    cmd = ["codex", "exec", "--sandbox", "danger-full-access", "--skip-git-repo-check", "-C", str(WORK), prompt]
+              "summarize": SUMMARIZE_PROMPT, "market": MARKET_PROMPT}[stage]
+    cmd = ["codex", "exec", "--sandbox", "danger-full-access", "--skip-git-repo-check", "-C", str(WORK)]
+    if stage == "market":   # 웹 검색은 시장 단계만 — 프록시가 OpenAI 도메인만 허용하므로 검색도 OpenAI 경유
+        cmd += ["-c", 'web_search="live"']
+    cmd.append(prompt)
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=str(WORK))
     (out / "report.md").write_text(
         f"# Codex 검증 — {stage} · {date.today()}\n\n격리 컨테이너 실행 · 종료 코드 {proc.returncode}\n\n"
@@ -125,6 +158,6 @@ def run(stage: str) -> int:
 
 if __name__ == "__main__":
     s = sys.argv[1] if len(sys.argv) > 1 else ""
-    if s not in ("data", "semantic", "investigate", "summarize"):
-        raise SystemExit("[오류] 사용법: codex_verifier.py data|semantic|investigate|summarize")
+    if s not in ("data", "semantic", "investigate", "summarize", "market"):
+        raise SystemExit("[오류] 사용법: codex_verifier.py data|semantic|investigate|summarize|market")
     sys.exit(run(s))

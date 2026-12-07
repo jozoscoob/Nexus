@@ -68,6 +68,10 @@ pymupdf >= 1.24         # PDF → Markdown 변환(scripts/pdf_to_markdown.py) ·
 pdfplumber >= 0.11      # 표 추출 · GAIN/FAO 텍스트 판독(1차)
 pypdf >= 4.0            # 판독 폴백
 
+# RSS 전송 — 사용자 승인 2026-11-19
+Scrapy == 2.19.0        # 등록 RSS/Atom 원문 XML 전용, Docker 이미지 고정 설치
+Twisted[tls] == 25.5.0  # Scrapy HTTP(S) 호환 범위 내 TLS 지원
+
 # Data Validation
 great-expectations >= 0.18  # schema and quality checks on pipeline inputs
 

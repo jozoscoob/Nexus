@@ -36,6 +36,15 @@ def main(stage: str) -> int:
     for s in body.get("steps", []):
         print(s.get("tail", "")[-3000:])
     report = WORK / "out" / stage / "report.md"
+    market = WORK / "out" / "market" / "market_report.md"
+    if stage == "market" and market.is_file():   # 시장 보고서는 reports/market/ 정해진 이름으로(PC 자동화와 동일)
+        dst = ROOT / "reports" / "market" / f"{date.today():%Y-%m-%d}_soybean_oil_web_intelligence.md"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(market, dst)
+        print(f"[완료] 시장 보고서 → {dst.relative_to(ROOT)}")
+    elif stage == "market":
+        print("[오류] 시장 보고서(market_report.md)가 만들어지지 않음 — 실행 로그 확인")
+        return 1
     if report.is_file():
         dst = ROOT / "reports" / "ops" / f"codex_verify_{stage}_{date.today():%Y-%m-%d}.md"
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -46,6 +55,6 @@ def main(stage: str) -> int:
 
 if __name__ == "__main__":
     s = sys.argv[1] if len(sys.argv) > 1 else ""
-    if s not in ("data", "semantic", "investigate", "summarize"):
-        raise SystemExit("[오류] 사용법: codex_remote.py data|semantic|investigate|summarize")
+    if s not in ("data", "semantic", "investigate", "summarize", "market"):
+        raise SystemExit("[오류] 사용법: codex_remote.py data|semantic|investigate|summarize|market")
     sys.exit(main(s))
