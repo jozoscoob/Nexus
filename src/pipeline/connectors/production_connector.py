@@ -621,6 +621,8 @@ def fetch_fas_esr_world(start_year: int = 2010) -> pd.DataFrame:
     df = pd.DataFrame(rows)
     df["price_date"] = pd.to_datetime(df["price_date"], errors="coerce")
     df["ingested_at"] = pd.Timestamp.now("UTC")
+    # MY{start_year}는 전년 9월 주부터 보고됨 — 분석창(start_year-01-01) 이전 주는 제외(품질검사 date_range)
+    df = df[df["price_date"] >= pd.Timestamp(f"{start_year}-01-01")]
     print(f"[정보] FAS ESR 세계 합계·중국: {len(df)}행 · {df['indicator_code'].nunique()}개 계열")
     return dedupe_esr_marketing_year_boundary(df.dropna(subset=["value"]))
 
