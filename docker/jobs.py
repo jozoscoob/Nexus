@@ -55,6 +55,8 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
                          [PY, "scripts/codex_review_log.py", "summarize"]], False),
     # 일별 시장 인텔리전스(승인자 지시 2026-12-07) — PC Codex 자동화를 서버로 이관, 매일 05:00 KST(n8n)
     "codex_market": ([[PY, "scripts/codex_prepare.py", "market"], [PY, "scripts/codex_remote.py", "market"]], False),
+    # GDELT 원시 파일 병행 수집(섀도, 2026-12-08~21) — data/shadow 전용, 점수·경보 미사용
+    "gdelt_shadow": ([[PY, "scripts/gdelt_shadow.py"]], False),
     "codex_investigate": ([[PY, "scripts/codex_prepare.py", "investigate"],
                            [PY, "scripts/codex_remote.py", "investigate"]], False),
     # 메일 본문 생성(실행 요약·주간 요약) — n8n이 응답의 마지막 줄 JSON을 메일로 보냄

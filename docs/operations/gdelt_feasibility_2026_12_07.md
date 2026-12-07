@@ -242,3 +242,14 @@ daily digest sources we already collect would be the starting point. That design
 1. Approve the hourly n8n node and the geointel switch plan (§6, Phase 1 then Phase 2).
 2. Approve the 90-day backfill (≈ 68 GB inbound, ≈ 5.6 h) to set P90 thresholds.
 3. Confirm the Oracle tenancy shape vs the Always Free A1 allowance (§11).
+
+## 8. 병행 수집(섀도) 시작 — 2026-12-07 결정
+
+- **기간:** 2026-12-08 ~ 2026-12-21(14일). **14일째 = 2026-12-21**, 기존 GDELT 점수와의 비교 보고 = **2026-12-22**.
+- **방식:** 매일 05:00 시장 정보 워크플로우 끝에 `gdelt_shadow` 작업(`scripts/gdelt_shadow.py`)이 어제·오늘(UTC) 슬롯을 수집.
+  산출은 `data/shadow/` 아래에만 저장 — `data/raw` 밖이라 마트·G1·경보·점수에 들어가지 않음(마트 `EXCLUDE_PREFIXES`에 `gdelt_raw` 추가로 이중 차단).
+- **90일 백필:** 2026-12-07 22:00 KST 시작, 마감 04:30 KST(05:00 시장 정보·06:00 파이프라인·일 07:00 정비와 겹치지 않음).
+  `nice` 최저 우선순위, 호스트당 0.5초 간격, 필터 산출만 보관(원본 zip은 메모리에서만 처리), 디스크 여유 8GB 미만·오류 많은 날 3일 연속이면 깨끗이 중단.
+  마감 전에 끝나지 않으면 다음 날 같은 창에서 이어서 처리(슬롯 상태 파일 기반).
+- **하지 않는 것:** 실시간 GeoIntel 원천 전환, 시간별 수집 — 12-22 비교 보고 후 결정.
+- **잊지 않도록:** 아침 메일 'Notes'에 12-08~12-22 동안 표시(`config/ops_reminders.json`).

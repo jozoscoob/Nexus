@@ -103,3 +103,5 @@ docs/research_desk/references/markdown/
 codex_work/
 data/snapshots/codex_backup/
 reports/ops/codex_proposals_*
+# GDELT 병행 수집(섀도) 산출 — 재생성 가능
+data/shadow/
