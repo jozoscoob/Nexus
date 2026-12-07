@@ -22,6 +22,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import record, report_sources, track  # noqa: E402
 
 # ── 상수 ──────────────────────────────────────────────────────────────────────
 FRED_BASE = "https://api.stlouisfed.org/fred/series/observations"
@@ -400,6 +401,7 @@ def fetch_kosis_cpi_korea(start_yyyymm: str = "201001") -> pd.DataFrame:
     return df
 
 
+@report_sources("economic")
 def run(start_date: str | None = None, end_date: str | None = None) -> None:
     # 2010.01 기준선(조정자): HISTORICAL_START_YEAR 환경변수 우선, 기본 2010
     if start_date is None:
@@ -412,11 +414,12 @@ def run(start_date: str | None = None, end_date: str | None = None) -> None:
     def _safe(fn: Callable, *args: Any, label: str = "", **kwargs: Any) -> pd.DataFrame:
         """개별 커넥터 실패를 격리 — 단일 실패가 전체 파이프라인을 중단시키지 않음."""
         try:
-            frame = fn(*args, **kwargs)
+            frame = track(label or fn.__name__, fn(*args, **kwargs))
             print(f"[수집] {label or fn.__name__}: {'행 없음' if frame.empty else f'{len(frame):,}행'}")
             return frame
         except Exception as e:
             print(f"[경고] {label or fn.__name__} 수집 실패: {e}")
+            record(label or fn.__name__, error=str(e))
             return pd.DataFrame()
 
     frames = [

@@ -27,6 +27,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import report_sources, track  # noqa: E402
 from src.pipeline.http_limits import CircuitOpen, limited_get  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
@@ -671,17 +672,18 @@ def normalize_price_dates(frames: list[pd.DataFrame]) -> pd.DataFrame:
     return pd.concat(normalized, ignore_index=True)
 
 
+@report_sources("production")
 def run() -> None:
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     today = date.today().strftime("%Y%m%d")
     frames = [
-        fetch_usda_nass_soybeans(),                    # year__GE=2010 (A-080)
-        fetch_faostat_soybeans(),                      # year_start=2020
-        fetch_argentina_indec(),
-        fetch_nasa_power_agromet(),                    # start_date=2020-01-01
-        fetch_perplexity_production_regions(),
-        fetch_fas_esr_soybean_oil(),
-        fetch_fas_esr_world(),                         # MY2010~ 세계 합계·중국(승인자 2026-12-03)
+        track("USDA NASS", fetch_usda_nass_soybeans()),  # year__GE=2010 (A-080)
+        track("FAOSTAT", fetch_faostat_soybeans()),  # year_start=2020
+        track("INDEC", fetch_argentina_indec()),
+        track("NASA POWER", fetch_nasa_power_agromet()),  # start_date=2020-01-01
+        track("Perplexity 산지", fetch_perplexity_production_regions()),
+        track("FAS ESR 대두유", fetch_fas_esr_soybean_oil()),
+        track("FAS ESR 세계", fetch_fas_esr_world()),  # MY2010~ 세계 합계·중국(승인자 2026-12-03)
     ]
     frames = [f for f in frames if not f.empty]
     if not frames:

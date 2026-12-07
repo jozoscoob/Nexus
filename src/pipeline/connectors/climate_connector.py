@@ -24,6 +24,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import report_sources, track  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 NOAA_ENSO_URL = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
@@ -651,6 +652,7 @@ def fetch_ecmwf_era5() -> pd.DataFrame:
     return df
 
 
+@report_sources("climate")
 def run(start_year: int | None = None) -> None:
     # A-107: 기본값이 2017로 하드코딩돼 분석창(2010~, M-008)과 불일치했다.
     #        HISTORICAL_START_YEAR를 읽어 백필 워크플로우 지정 연도를 따르게 한다.
@@ -674,7 +676,7 @@ def run(start_year: int | None = None) -> None:
     frames = []
 
     # 1. ENSO 지수 (NOAA CPC ONI)
-    enso = fetch_enso_index(start_year=start_year)
+    enso = track("NOAA CPC ONI", fetch_enso_index(start_year=start_year))
     if not enso.empty:
         frames.append(enso)
 
@@ -683,6 +685,7 @@ def run(start_year: int | None = None) -> None:
         start_date=om_start,
         end_date=_utc_today().isoformat(),
     )
+    track("Open-Meteo 산지 관측", regional)
     if not regional.empty:
         frames.append(regional)
 
@@ -694,7 +697,7 @@ def run(start_year: int | None = None) -> None:
     elif not forecast_on:
         print("[정보] CLIMATE_FORECAST=0 — 산지 예보 수집 비활성")
     else:
-        forecast = fetch_openmeteo_forecast()
+        forecast = track("Open-Meteo 산지 예보", fetch_openmeteo_forecast())
         if not forecast.empty:
             # A-263: 예보는 관측 파케이에 섞지 않고 별도 파일로 저장한다(품질 게이트·마트 분리).
             fout = f"{OUTPUT_DIR}/climate_forecast_{today}.parquet"
@@ -706,7 +709,7 @@ def run(start_year: int | None = None) -> None:
             print(f"[완료] 산지 예보 {len(forecast):,}건 저장 → {fout} (관측 파케이와 분리)")
 
     # 3. OpenWeatherMap 현재 기상 이상 (API 키 있을 때)
-    owm = fetch_weather_anomalies()
+    owm = track("OpenWeatherMap", fetch_weather_anomalies(), optional=True)
     if not owm.empty:
         frames.append(owm)
 

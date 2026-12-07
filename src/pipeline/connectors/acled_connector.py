@@ -33,6 +33,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import record, report_sources  # noqa: E402
 
 TOKEN_URL = "https://acleddata.com/oauth/token"
 PAGE_URL = "https://acleddata.com/aggregated/aggregated-data-{slug}"
@@ -147,6 +148,7 @@ def _last_vintages() -> set[str]:
         return set()
 
 
+@report_sources("acled")
 def run() -> None:
     client = httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=HTTP_TIMEOUT)
     token = _token(client)
@@ -160,6 +162,7 @@ def run() -> None:
         found = find_file_url(r.text) if r.status_code == 200 else None
         if not found:
             print(f"[경고] ACLED {slug} 집계 파일 링크 없음(HTTP {r.status_code}) — 계정 접근 확인")
+            record(f"ACLED {slug}", error=f"링크 없음 HTTP {r.status_code}")
             continue
         links[slug] = found
     if not links:
@@ -174,9 +177,11 @@ def run() -> None:
         r = client.get(url, headers=auth)
         if r.status_code != 200 or r.content[:2] != b"PK":
             print(f"[경고] ACLED {slug} 파일 다운로드 실패 HTTP {r.status_code}")
+            record(f"ACLED {slug}", error=f"다운로드 실패 HTTP {r.status_code}")
             continue
         raw[slug] = pd.read_excel(io.BytesIO(r.content), usecols=COLS)
         latest[slug] = week
+        record(f"ACLED {slug}", rows=len(raw[slug]))
         lm = r.headers.get("last-modified")
         published[slug] = (pd.to_datetime(lm, utc=True).tz_localize(None) if lm
                            else pd.Timestamp.now("UTC").tz_localize(None))

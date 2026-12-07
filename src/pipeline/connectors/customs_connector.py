@@ -56,6 +56,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import record, report_sources, track  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 
@@ -697,6 +698,7 @@ def fetch_comtrade_sbo_imports_fallback(start_year: int = 2017) -> pd.DataFrame:
     return result
 
 
+@report_sources("customs")
 def run() -> None:
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     today_str  = date.today().strftime("%Y%m%d")
@@ -727,9 +729,10 @@ def run() -> None:
     # A-133: 소스별 격리 — Itemtrade가 죽어도 nitemtrade·Comtrade 폴백은 계속 시도한다
     def _safe(label: str, fn, **kw) -> pd.DataFrame:
         try:
-            return fn(**kw)
+            return track(label, fn(**kw))
         except Exception as e:
             print(f"[경고] {label} 수집 실패({type(e).__name__}: {e}) — 다음 소스로 진행")
+            record(label, error=f"{type(e).__name__}: {e}")
             return pd.DataFrame()
 
     # API 1: 품목별 전체 (Itemtrade — 국가 구분 없음)

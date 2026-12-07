@@ -29,6 +29,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import record, report_sources, track  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 # USDA FAS OpenData PSD API (2025 신규 엔드포인트)
@@ -294,6 +295,7 @@ def fetch_psd_bulk_csv(start_year: int = 2010) -> pd.DataFrame:
     return df
 
 
+@report_sources("wasde")
 def run() -> None:
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     today = date.today().strftime("%Y%m%d")
@@ -312,11 +314,11 @@ def run() -> None:
     #        업로드 parquet(wasde_historical·psd_historical)이 커버한다(A-216 관세청과 동일 원리).
     if not backfill_mode:
         start_year = date.today().year
-    psd_df = fetch_wasde_multi_year(start_year=start_year)
+    psd_df = track("USDA PSD API", fetch_wasde_multi_year(start_year=start_year))
     if psd_df.empty:
         # A-141(b): API 전 연도 실패(403/500) → 키 불필요 공개 벌크 CSV로 폴백
         print("[정보] PSD API 전 연도 실패 — 벌크 CSV 폴백으로 전환")
-        psd_df = fetch_psd_bulk_csv(start_year=start_year)
+        psd_df = track("PSD 벌크 CSV", fetch_psd_bulk_csv(start_year=start_year))
     if not psd_df.empty:
         frames.append(psd_df)
 
@@ -327,6 +329,7 @@ def run() -> None:
         usda_ers_costs.run()
     except Exception as e:                       # 보조 지표 — WASDE 저장을 막지 않음
         print(f"[경고] USDA ERS 생산비 수집 건너뜀: {type(e).__name__}")
+        record("USDA ERS 생산비", error=type(e).__name__)
 
     if not frames:
         # A-182: 0건을 조용히 success로 넘기면 crop_data 부재가 C-08 게이트에서야

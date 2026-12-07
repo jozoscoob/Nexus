@@ -20,6 +20,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import report_sources, track  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 # A-138: 구 policyuncertainty.com 미러 404 — GPR(Caldara-Iacoviello)의 원 호스트는
@@ -643,6 +644,7 @@ def _fetch_geopolitical_event_proxy() -> pd.DataFrame:
     return df
 
 
+@report_sources("gpr")
 def run() -> None:
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     today = date.today().strftime("%Y%m%d")
@@ -653,14 +655,14 @@ def run() -> None:
 
     if backfill_mode:
         print("[정보] BACKFILL_MODE 활성화 — Perplexity 실시간 수집 건너뜀 (역사 데이터만 수집)")
-        frames = [_fetch_gpr_index()]
+        frames = [track("GPR 지수", _fetch_gpr_index())]
     else:
         frames = [
-            _fetch_gpr_index(),
-            _fetch_gpr_realtime(),
-            _fetch_hormuz_realtime(),
-            _fetch_policy_news_proxy(),
-            _fetch_geopolitical_event_proxy(),
+            track("GPR 지수", _fetch_gpr_index()),
+            track("GPR 실시간", _fetch_gpr_realtime()),
+            track("호르무즈 실시간", _fetch_hormuz_realtime()),
+            track("정책 뉴스 프록시", _fetch_policy_news_proxy()),
+            track("지정학 이벤트 프록시", _fetch_geopolitical_event_proxy()),
         ]
 
     frames = [f for f in frames if not f.empty]

@@ -39,6 +39,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import record, report_sources, track  # noqa: E402
 from src.pipeline.http_limits import CircuitOpen, limited_get  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
@@ -350,6 +351,7 @@ def _compute_composite(frames: list[pd.DataFrame]) -> list[dict]:
     return [_make_row("GEOINTEL_RISK_COMPOSITE", round(composite, 1), "0-100 (높을수록 공급망 리스크)", note)]
 
 
+@report_sources("geointel")
 def run() -> None:
     """지정학 인텔리전스 수집 및 복합 지수 산출. BACKFILL_MODE에서는 건너뜀."""
     os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -367,10 +369,11 @@ def run() -> None:
         (fetch_nasa_firms_fires,    "NASA FIRMS"),
     ]:
         try:
-            df = fetcher()
+            df = track(label, fetcher(), optional=fetcher is fetch_nasa_firms_fires)
             frames.append(df)
         except Exception as e:
             print(f"[경고] {label} 수집 실패: {e}")
+            record(label, error=str(e))
 
     composite = _to_df(_compute_composite(frames))
     if composite.empty:

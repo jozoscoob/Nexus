@@ -22,6 +22,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof, drop_future_observations  # noqa: E402
+from src.pipeline.run_status import report_sources, track  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 
@@ -536,6 +537,7 @@ def fetch_cpo_te() -> pd.DataFrame:
     return pd.DataFrame()
 
 
+@report_sources("commodity")
 def run() -> None:
     import os as _os
     _os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -543,19 +545,19 @@ def run() -> None:
 
     frames = []
     # 1. CBOT 대두유 선물
-    frames.append(fetch_cbot_soybean_oil(days_back=10))
+    frames.append(track("CBOT 대두유", fetch_cbot_soybean_oil(days_back=10)))
     # 2. CPO — A-282: TE(MYR/MT, CPO_MYR_MT)와 FRED 달러 프록시(USD/MT, CPO_USD_MT)는 단위가 다른
     #    별개 계열이므로 **둘 다** 수집한다(구 '성공 시 FRED 건너뜀'은 같은 코드에 통화를 섞던 원인).
-    cpo_te = fetch_cpo_te()
+    cpo_te = track("TE CPO", fetch_cpo_te(), optional=True)
     if not cpo_te.empty:
         frames.append(cpo_te)
-    frames.append(fetch_cpo_proxy_fred())
+    frames.append(track("FRED CPO 프록시", fetch_cpo_proxy_fred()))
     # 2-1. 원/달러 일별(화면 원화 환산·환율 범위층)
-    frames.append(fetch_krw_usd_yfinance())
+    frames.append(track("원/달러 yfinance", fetch_krw_usd_yfinance()))
     # 3. ARS/USD 공식 환율
-    frames.append(fetch_ars_usd_bcra(days_back=10))
+    frames.append(track("BCRA ARS/USD", fetch_ars_usd_bcra(days_back=10)))
     # 4. 미국 가뭄 지수
-    frames.append(fetch_us_drought_stats())
+    frames.append(track("USDM 가뭄", fetch_us_drought_stats()))
 
     frames = [f for f in frames if not f.empty]
     if not frames:
