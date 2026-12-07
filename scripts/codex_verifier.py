@@ -42,7 +42,7 @@ DATA_PROMPT = COMMON + (
     "If you can fix a data problem, write the corrected file to the SAME relative path under "
     "/work/staging/public and record it. OUTPUT FILES: (1) /work/out/data/proposals.json — a JSON list of "
     "objects {\"file\": <path relative to public/>, \"problem\": str, \"fix\": str, \"severity\": "
-    "\"치명\"|\"높음\"|\"참고\", \"staging_written\": true|false}; use [] if none. (2) optional code patches as "
+    "\"치명\"|\"높음\"|\"참고\", \"staging_written\": true|false, \"reason_ko\": one Korean sentence on why this matters, \"purpose_ko\": one Korean sentence on what the fix achieves}; use [] if none. (2) optional code patches as "
     "unified diffs in /work/out/data/patches/*.diff. Finally print a Korean markdown table to stdout: "
     "파일 | 심각도(치명/높음/참고) | 내용 | 근거(통계 키·코드 줄·행 예시).\n"
 )
@@ -105,7 +105,7 @@ MARKET_PROMPT = (
     "if present, the nexus-pipeline-verification skill under /work/inputs/market/.agents/. Independent agents are "
     "not available here: apply each role's criteria yourself and label it 'role-guided review'. Never claim a "
     "review ran without evidence.\n"
-    "STEPS: (1) Read /work/inputs/market/manifest_market.json. C-08 check first: is there a digest for today "
+    "STEPS: (1) Read /work/inputs/manifest_market.json. C-08 check first: is there a digest for today "
     "(digest_for_today), its run date, the RSS collection manifest (per-feed counts) and the daily summary; report "
     "missing or stale artifacts explicitly and use endpoint counts only from a manifest of the same run date. "
     "(2) P1-01 framing: soybean oil first, then soybeans/meal/crush, competing oils (palm, sunflower, rapeseed), "

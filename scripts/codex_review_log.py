@@ -44,20 +44,25 @@ def _assemble() -> None:
 def gate() -> None:
     p = OPS / f"codex_proposals_{TODAY:%Y-%m-%d}.json"
     props = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else []
-    need, unclear, summ = [], [], []
+    need, unclear, summ, auto = [], [], [], []
     for x in props:
         sev = SEV.get(x.get("severity", ""), x.get("severity", ""))
         line = f"- **{x['id']}** · {x.get('kind')} · {x.get('file', x.get('count', ''))} · {sev}: {str(x.get('problem', ''))[:300]}"
         summ.append(line + f" — gate: {x.get('gate')}")
-        if x.get("gate") == "통과" or x.get("kind") == "semantic":
-            need.append(line + (f"\n  Suggested fix: {str(x.get('fix', ''))[:300]}" if x.get("fix") else ""))
+        ko = f"\n  이유: {x.get('reason_ko') or '정보 없음'} · 목적: {x.get('purpose_ko') or '정보 없음'}"
+        if x.get("applied"):
+            auto.append(line + " — 자동 적용됨(설명용 열만, 백업 보관)")
+        elif x.get("gate") == "통과" or x.get("kind") == "semantic":
+            need.append(line + ko + (f"\n  Suggested fix: {str(x.get('fix', ''))[:300]}" if x.get("fix") else ""))
         elif x.get("gate") == "불통과":
             unclear.append(line + f"\n  Gate refused: {'; '.join(x.get('reasons', []))}")
         elif x.get("severity") in ("치명", "높음"):
             unclear.append(line + "\n  No corrected file — needs a code fix or more evidence.")
     _write_part("10_gate_needs_approval.md", "## Data check and dictionary proposals\n" + "\n".join(need) if need else "")
     _write_part("10_gate_unclear.md", "## Data check\n" + "\n".join(unclear) if unclear else "")
-    _write_part("10_gate_summary.md", f"## Data check ({len(props)} items)\n" + "\n".join(summ) if summ else "")
+    _write_part("10_gate_summary.md", (f"## Data check ({len(props)} items)\n" + "\n".join(summ)
+                                       + ("\n\n### 자동 적용 목록\n" + "\n".join(auto) if auto else ""))
+                if summ else "")
     src = OPS / f"codex_proposals_{TODAY:%Y-%m-%d}.md"
     if src.is_file():
         shutil.copy2(src, DAY_DIR / src.name)   # 제안 ID 원본 목록도 같은 폴더에

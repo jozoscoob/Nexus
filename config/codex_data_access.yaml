@@ -28,3 +28,6 @@ snapshot_keep_days: 14
 gate:
   max_row_change_ratio: 0.05   # 행 수 변화 5% 이내
   max_value_scale_ratio: 10    # 수치 열 최소·최대가 원본 대비 10배 이상 벌어지면 불통과(단위 오류 차단)
+  # 자동 적용(승인자 상시 규칙 2026-12-07 — 비치명 제안은 묻지 않고 반영): 게이트 통과 + 행 수 동일 +
+  # 바뀐 열이 모두 아래 설명용 열일 때만. 값·날짜·as-of 열이 바뀌면 치명으로 보고 승인 대기.
+  auto_apply_columns: [unit, note, source_name, indicator_name, class_name, country_name, description, category]

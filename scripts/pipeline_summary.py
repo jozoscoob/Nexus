@@ -107,12 +107,16 @@ def daily_ko_legacy() -> dict:
     if prop_p.exists():   # Codex 제안 — 실제 데이터는 승인 후에만 반영(SPEC §3.8)
         props = json.loads(prop_p.read_text(encoding="utf-8"))
         if props:
-            data_ok = [p["id"] for p in props if p.get("gate") == "통과"]
+            auto = [p["id"] for p in props if p.get("applied")]
+            need = [p for p in props if p.get("decision") == "승인 필요"]
+            nofile = sum(1 for p in props if str(p.get("gate", "")).startswith(("확인할 파일 변경 없음", "해당 없음")))
             sem = sum(p.get("count", 0) for p in props if p.get("kind") == "semantic")
-            lines.append(f"Codex 제안: 데이터 {sum(p.get('kind') == 'data' for p in props)}건"
-                         f"(수정본 게이트 통과 {len(data_ok)}건{': ' + ', '.join(data_ok) if data_ok else ''})"
-                         f" · 시맨틱 {sem}건 — 승인할 ID를 회신하면 백업 후 반영 "
+            lines.append(f"Codex 제안: 데이터 {sum(p.get('kind') == 'data' for p in props)}건 · 시맨틱 {sem}건 "
                          f"(목록: reports/ops/codex_proposals_{date.today():%Y-%m-%d}.md)")
+            lines.append(f"- 자동 적용(비치명, 백업 보관): {', '.join(auto) if auto else '없음'}")
+            lines += [f"- 승인 필요 {p['id']}: {p.get('reason_ko') or str(p.get('problem', ''))[:100]}"
+                      f" — 목적: {p.get('purpose_ko') or '정보 없음'}" for p in need]
+            lines.append(f"- 확인할 파일 변경 없음(지적만) {nofile}건 — 수정본이 없어 반영된 것 없음, 코드 수정 대상")
     warns = _warnings(res)
     if warns:
         lines += ["주의(실패 아님 — 갱신 건너뜀):"] + [f"- {w}" for w in warns]
