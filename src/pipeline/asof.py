@@ -105,6 +105,19 @@ class ReleaseRule:
 # 이는 UTC 20:30 = ET 15:30으로 **직전 거래일 마감 이후**다. 즉 `date.today()`로 찍힌
 # price_date의 스냅샷은 그날 마감 뒤 정보를 포함한다.
 TARGET_MARKET_CLOSE_ET = "14:20"   # CBOT ZL 정규장 마감 — 위 판정의 기준선
+# 마감 14:20 ET = 18:20 UTC(서머타임)·19:20 UTC(표준시) — 이른 쪽을 보수 기준으로 사용
+AFTER_CLOSE_UTC = pd.Timedelta(hours=18, minutes=20)
+
+
+def available_trading_day(s: pd.Series) -> pd.Series:
+    """available_at 시각 → 그 값을 처음 쓸 수 있는 거래일(자정). 장 마감 뒤 시각은 다음 날로 보낸다.
+
+    수집 시각으로 캡된 행(A-242/A-254)은 21:13 UTC처럼 그날 마감 뒤에 찍히는데, 단순 내림이면
+    그날 거래일 입력이 되어 마감 후 정보가 섞인다(2026-12-08 Codex). 자정 시각은 그대로 둔다.
+    """
+    t = pd.to_datetime(s, errors="coerce", utc=True).dt.tz_convert(None)
+    late = ((t - t.dt.normalize()) > AFTER_CLOSE_UTC).astype("int64")
+    return t.dt.normalize() + pd.to_timedelta(late, unit="D")
 EIA_DAILY_LAG_DAYS = 8             # EIA 일별 현물(FRED DCOIL·DDFUEL·DHOIL·DGAS) 실측 최대 게시 지연(달력일)
 
 # ── 소스·지표별 발표 규칙 레지스트리 ─────────────────────────────────────────
@@ -158,8 +171,8 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
     # 2026-12-07: commodity_connector의 PPOILUSDM(IMF 월간) 대리 계열 — price_date=대상월 초라
     #   "CPO" 즉시 규칙이면 10월 값이 10/1에 '가용'(실제 게시 11/30). PPOILUSDM과 같은 월간 규칙.
     #   긴 접두사 우선이므로 CPO_MYR_MT·CPO_USD_MT 등 일별 CPO는 "CPO" 규칙 그대로.
-    "CPO_GLOBAL_USD_MT_PROXY": ReleaseRule("monthly_on_day", day=15,
-                                           note="IMF 팜유 월간(FRED PPOILUSDM) — 익월 15일 이후"),
+    "CPO_GLOBAL_USD_MT_PROXY": ReleaseRule("monthly_on_day", day=28, lag_days=30,
+                                           note="IMF 팜유 월간(FRED PPOILUSDM) — PPOILUSDM 규칙과 동일"),
     "VIXCLS":    ReleaseRule("immediate", lag_days=1,
                              note="**마감 이후 확정**: VIX 산출 종료 16:15 ET > ZL 마감 14:20 ET. "
                                   "같은 날짜로 join하면 장중 누수 → 1일 지연 필수(M-012 ③)"),
@@ -183,8 +196,11 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
     "CPI_KOREA": ReleaseRule("monthly_on_day", day=10, revises=True,
                              note="통계청 소비자물가동향 — 익월 초 08:00 KST 발표 + KOSIS DB "
                                   "반영 1~2영업일 → 익월 10일. 5년 주기 기준연도 개편 시 소급 재계산"),
-    "PPOILUSDM": ReleaseRule("monthly_on_day", day=15,
-                             note="World Bank Pink Sheet 계열 — 익월 중순"),
+    # 2026-12-08 Codex: ALFRED 실측 게시일이 우선이고, 이 규칙은 실측이 없는 행(첫 vintage 이전 보충·ALFRED
+    #   무응답 폴백)에만 쓰인다. IMF 월간 실측 지연은 월말 뒤 최대 52일(8월값 10/22 게시) — 익월 15일 추정은
+    #   최대 5주 이르게 가용 처리하므로 보수적으로 익월 28일+30일(월말 뒤 약 58일)로 둔다.
+    "PPOILUSDM": ReleaseRule("monthly_on_day", day=28, lag_days=30,
+                             note="IMF 팜유 월간 — ALFRED 실측 우선, 미측정 행은 월말 뒤 약 58일(실측 최대 52일)"),
     "PSOILUSDM": ReleaseRule("monthly_on_day", day=15, note="IMF 대두유 — PPOILUSDM과 같은 주기"),
     "PROILUSDM": ReleaseRule("monthly_on_day", day=15, note="IMF 유채유 — PPOILUSDM과 같은 주기"),
     "PSUNOUSDM": ReleaseRule("monthly_on_day", day=15, note="IMF 해바라기유 — PPOILUSDM과 같은 주기"),
@@ -264,6 +280,10 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
     # ── 지정학 ─────────────────────────────────────────────────────────────
     "GPR":       ReleaseRule("monthly_on_day", day=5, revises=True,
                              note="Caldara & Iacoviello 월간 지수 — 익월 초 갱신"),
+    # 일별 GPR(data_gpr_daily_recent.xls) — 매일 전일분까지 갱신(12-08 확인: 12-07분 게시). 'GPR' 접두사의
+    # 월간 규칙(익월 5일)을 받으면 일별 값이 한 달 넘게 묶이므로 별도 규칙(2026-12-08)
+    "GPR_DAILY": ReleaseRule("immediate", lag_days=1,
+                             note="일별 지수 — 다음 날 게시"),
     "GDELT_":    ReleaseRule("immediate", lag_days=1,
                              note="15분 단위 갱신이나 수집이 KST 05:30(=ET 15:30, 마감 후)이라 "
                                   "당일 스냅샷에 마감 뒤 정보가 섞인다 → 1일 지연"),

@@ -95,7 +95,8 @@ def test_dex_rule_covers_new_fx(code: str) -> None:
 def test_cpo_proxy_monthly_not_before_next_month_15th() -> None:
     """IMF 팜유 대리 계열: 10월 값은 11월 15일 전에는 쓸 수 없다(구 'CPO' 즉시 규칙은 10/1)."""
     out = asof.attach_asof(_row("CPO_GLOBAL_USD_MT_PROXY", "2026-10-01"), source="FRED")
-    assert out["available_at"].iloc[0] >= pd.Timestamp("2026-11-15")
+    # 실측 게시 11/30보다 이르면 안 됨(구 '익월 15일' 추정은 2주 이른 가용 — Codex 2026-12-08)
+    assert out["available_at"].iloc[0] >= pd.Timestamp("2026-11-30")
     assert out["period_end"].iloc[0] == pd.Timestamp("2026-10-31")
 
 

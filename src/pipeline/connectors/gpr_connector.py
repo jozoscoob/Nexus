@@ -78,14 +78,19 @@ def _parse_gpr_frame(df_raw: pd.DataFrame, indicator: str, url: str) -> pd.DataF
             errors="coerce",
         )
     else:
-        date_col = next(
+        # 'date'(날짜형)를 'DAY'(정수 YYYYMMDD)보다 먼저 고른다 — 정수를 그대로 변환하면 1970년(ns)이 되어
+        # 일별 파일 전량이 기간 필터에서 사라졌음(GPR_DAILY 0건, 2026-12-08 진단)
+        date_col = next((c for c in cols if c.lower() == "date"), None) or next(
             (c for c in cols
              if any(k in c.lower() for k in ("date", "day", "month"))), None)
         if date_col is None:
             print(f"[경고] GPR 날짜 컬럼 탐지 실패 ({url}). 실제 컬럼: {cols}")
             return pd.DataFrame()
         df = df_raw[[date_col, gpr_col]].dropna()
-        price_date = pd.to_datetime(df[date_col], errors="coerce")
+        if pd.api.types.is_numeric_dtype(df[date_col]):
+            price_date = pd.to_datetime(df[date_col].astype("int64").astype(str), format="%Y%m%d", errors="coerce")
+        else:
+            price_date = pd.to_datetime(df[date_col], errors="coerce")
 
     out = pd.DataFrame({
         "price_date": price_date,

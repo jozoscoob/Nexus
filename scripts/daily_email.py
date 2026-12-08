@@ -18,6 +18,19 @@ from pathlib import Path
 
 import pandas as pd
 
+
+def _ko3(item: dict) -> str:
+    """승인 항목의 한국어 이유·목적·즉시 적용 위험 — 게이트(codex_gate.ko_fill)와 같은 대체 문구를 쓴다."""
+    try:
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from codex_gate import ko_fill
+        item = ko_fill(dict(item))
+    except Exception:                                          # noqa: BLE001 — 메일은 계속 발송
+        pass
+    return (f"이유: {item.get('reason_ko') or '정보 없음'} / 목적: {item.get('purpose_ko') or '정보 없음'}"
+            f" / 즉시 적용 위험: {item.get('risk_ko') or '정보 없음'}")
+
 ROOT = Path(__file__).resolve().parents[1]
 OPS = ROOT / "reports" / "ops"
 PIPE = ROOT / "reports" / "pipeline"
@@ -209,26 +222,29 @@ def build(res: dict[str, dict], today: date) -> dict:
         need = [p for p in props if p.get("decision") == "승인 필요"]
         nofile = sum(1 for p in props if str(p.get("gate", "")).startswith(("확인할 파일 변경 없음", "해당 없음")))
         L.append(f"Applied automatically (safe label-only fixes, backup kept): {', '.join(auto) if auto else 'none'}.")
-        for p in need[:6]:   # 승인 필요 — 한국어 이유·목적(승인자 지시 2026-12-07)
-            L.append(f"- 승인 필요 {p['id']}: 이유 {p.get('reason_ko') or str(p.get('problem', ''))[:100]}"
-                     f" / 목적 {p.get('purpose_ko') or '정보 없음'}")
+        for p in need[:6]:   # 승인 필요 — 한국어 이유·목적·즉시 적용 위험(승인자 지시 2026-12-07·12-08)
+            L.append(f"- 승인 필요 {p['id']}: {_ko3(p)}")
         if nofile:
             L.append(f"확인할 파일 변경 없음(지적만): {nofile} items. Codex pointed at a problem but wrote no corrected "
                      "file, so nothing was applied; these become code fixes.")
     rv = OPS / f"drive_links_review_{today:%Y-%m-%d}.json"   # 승인 필요·불명확 항목 날짜 폴더(2026-12-03)
-    if rv.is_file() and json.loads(rv.read_text(encoding="utf-8")).get("folder_url"):
+    rv_links = json.loads(rv.read_text(encoding="utf-8")) if rv.is_file() else {}
+    if rv_links.get("folder_url"):
         L.append("Items needing your approval and points Codex could not establish are filed by date here: "
-                 + json.loads(rv.read_text(encoding="utf-8"))["folder_url"])
+                 + rv_links["folder_url"])
     pending = [x for x in json.loads(QUEUE.read_text(encoding="utf-8"))] if QUEUE.is_file() else []
     waiting = [x for x in pending if x.get("status") == "승인 대기"]
     if waiting:
         L.append("Waiting for your approval (reply with the ID, e.g. \"approve 2026-11-27-D2\" or \"reject ...\"):")
         for x in waiting[-6:]:
             if x.get("kind") == "semantic":
-                L.append(f"- {x['id']}: {x.get('count', '')} dictionary and causal-chain proposals "
-                         f"(list in codex_proposals_{x['id'][:10]}.md on Drive).")
+                name = f"semantic_proposals_{x['id'][:10]}.md"
+                link = (rv_links.get("file_urls") or {}).get(name)
+                L.append(f"- {x['id']}: {x.get('count', '')} dictionary and causal-chain proposals. "
+                         f"List with evidence: {link or name + ' in the Codex 검토 date folder on Drive'}")
             else:
                 L.append(f"- {x['id']}: {x.get('file', '')}. {str(x.get('problem', ''))[:140]}")
+            L.append(f"  {_ko3(x)}")
     L.append("")
 
     # 3. G1 report

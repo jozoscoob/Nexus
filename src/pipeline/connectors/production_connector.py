@@ -226,7 +226,8 @@ NASA_POWER_PARAMS: dict[str, tuple[str, str]] = {
     "PRECTOTCORR":       ("mm/day",      "강수(수분 공급)"),
     "RH2M":              ("%",           "상대습도(병해·증산)"),
     "ALLSKY_SFC_SW_DWN": ("MJ/m^2/day",  "전천 일사(광합성 에너지)"),
-    "ALLSKY_SFC_PAR_TOT":("W/m^2",       "광합성유효복사 PAR"),
+    # AG 커뮤니티 월간 PAR은 MJ/m^2/day(값 2~13 — W/m^2이면 수십~수백). 아카이브·Codex D1(2026-12-08)과 일치
+    "ALLSKY_SFC_PAR_TOT":("MJ/m^2/day",  "광합성유효복사 PAR"),
     "GWETROOT":          ("0-1",         "근권 토양수분(가뭄)"),
     "GWETTOP":           ("0-1",         "표층 토양수분"),
 }

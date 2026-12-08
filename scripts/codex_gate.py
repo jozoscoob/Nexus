@@ -71,6 +71,74 @@ def _auto_ok(item: dict) -> bool:
             and set(cols) <= set(CFG.get("auto_apply_columns", [])))
 
 
+SEM_KEYS = {"entity_proposals": "새 용어·사건", "causal_chain_proposals": "인과 사슬", "mapping_gaps": "미연결 지표"}
+KO_FIELDS = ("reason_ko", "purpose_ko", "risk_ko")
+
+
+def semantic_list_name(sem_id: str) -> str:
+    """시맨틱 제안 목록 파일명 — Codex 검토 날짜 폴더(Drive 미러)에서 바로 열어 읽는 사본."""
+    return f"semantic_proposals_{sem_id[:10]}.md"
+
+
+def _risk_ko(item: dict) -> str:
+    """승인 즉시 적용 시 위험(한국어) — Codex가 risk_ko를 남기지 않았을 때의 규칙 기반 문장."""
+    if item.get("kind") == "semantic":
+        return ("근거 확인 없이 사전·온톨로지에 넣으면 약한 근거의 용어·인과 사슬이 다음 날부터 경보·브리프 "
+                "해석에 바로 쓰임 — 항목별 근거 발췌를 확인한 뒤 일부만 승인할 수 있음")
+    if item.get("gate") == "통과":
+        n = item.get("rows_changed")
+        cols = ", ".join(item.get("columns_changed") or []) or "확인 안 된"
+        return (f"실제 데이터 {n if n is not None else '일부'}행({cols} 열)이 바로 바뀌어 다음 마트·G1 산출에 "
+                "반영됨 — 적용 전 백업이 남아 되돌릴 수 있음")
+    if item.get("gate") == "불통과":
+        return "수정본이 검증을 통과하지 못해 적용하면 데이터 계약(열·as-of·규모)이 깨질 수 있음 — 적용 대상 아님"
+    return "Codex가 수정본을 만들지 않아 바로 적용할 대상이 없음 — 코드 수정 후 재검증이 필요함"
+
+
+def ko_fill(item: dict) -> dict:
+    """승인 항목이 한국어 이유·목적·즉시 적용 위험을 항상 갖게 한다(비어 있으면 규칙 기반 문장)."""
+    if item.get("kind") == "semantic":
+        n = item.get("count", "")
+        item["reason_ko"] = item.get("reason_ko") or (
+            f"비정형 자료(GAIN·FAO 요약, 뉴스 다이제스트)에서 사전·온톨로지에 없는 항목 {n}건이 나옴"
+            + (f"({item['breakdown_ko']})" if item.get("breakdown_ko") else ""))
+        item["purpose_ko"] = item.get("purpose_ko") or (
+            "승인한 항목만 사전(entities.yaml)·인과 사슬(ontology.yaml)에 추가해 경보·브리프가 새 사건을 해석하게 함")
+        item.setdefault("list_file", semantic_list_name(item["id"]))
+    else:
+        tgt = item.get("file") or "대상 파일"
+        item["reason_ko"] = item.get("reason_ko") or f"{tgt}에서 Codex가 데이터 문제를 지적함(요지는 '내용' 참조)"
+        item["purpose_ko"] = item.get("purpose_ko") or f"{tgt}의 지적 사항을 검증된 값으로 바로잡음"
+    item["risk_ko"] = item.get("risk_ko") or _risk_ko(item)
+    return item
+
+
+def _cell(v: object, n: int = 240) -> str:
+    return " ".join(str(v or "").split()).replace("|", "/")[:n]
+
+
+def write_semantic_list(sem: dict, item: dict, out_dir: Path) -> Path:
+    """시맨틱 제안 전 항목을 한국어 표로 — 승인자가 Drive에서 바로 읽고 항목별로 고를 수 있게."""
+    ko_fill(item)
+    lines = [f"# 사전·온톨로지 제안 — {item['id']}", "",
+             f"- 이유: {item['reason_ko']}", f"- 목적: {item['purpose_ko']}", f"- 즉시 적용 위험: {item['risk_ko']}",
+             f"- 승인: 프로젝트 대화에 `approve {item['id']}`(전체) 또는 항목 ID를 함께 적어 일부만 승인", ""]
+    for key, label in SEM_KEYS.items():
+        rows = sem.get(key) or []
+        if not rows:
+            continue
+        lines += [f"## {label} ({len(rows)}건)", "", "| 항목 | 제안 | 근거 파일 | 근거 발췌 | 확신도 |",
+                  "|---|---|---|---|---|"]
+        lines += [f"| {_cell(r.get('id'), 40)} | {_cell(r.get('proposal'), 400)} | {_cell(r.get('evidence_file'), 160)} "
+                  f"| {_cell(r.get('evidence_quote'), 240)} | {_cell(r.get('confidence'), 20)} |"
+                  for r in rows if isinstance(r, dict)]
+        lines.append("")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / item["list_file"]
+    out.write_text("\n".join(lines), encoding="utf-8")
+    return out
+
+
 def main() -> int:
     today = f"{date.today():%Y-%m-%d}"
     queue = WORK / "queue"
@@ -110,16 +178,23 @@ def main() -> int:
     if sem_p.is_file():
         try:
             sem = yaml.safe_load(sem_p.read_text(encoding="utf-8")) or {}
-            n = sum(len(sem.get(k) or []) for k in ("entity_proposals", "causal_chain_proposals", "mapping_gaps"))
+            counts = {k: len(sem.get(k) or []) for k in SEM_KEYS}
+            n = sum(counts.values())
             if n:
                 dst = queue / f"{today}-S" / "proposals.yaml"
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(sem_p, dst)
-                item = {"id": f"{today}-S", "kind": "semantic", "count": n, "gate": "검토 대상(사전·온톨로지 후보 — 승인 후 반영)"}
+                item = {"id": f"{today}-S", "kind": "semantic", "count": n, "gate": "검토 대상(사전·온톨로지 후보 — 승인 후 반영)",
+                        "breakdown_ko": " · ".join(f"{SEM_KEYS[k]} {v}건" for k, v in counts.items() if v)}
+                write_semantic_list(sem, item, OPS)
                 results.append(item)
                 pending = [x for x in pending if x["id"] != item["id"]] + [{**item, "status": "승인 대기"}]
         except yaml.YAMLError as e:
             print(f"[경고] 시맨틱 proposals.yaml 형식 오류: {e}")
+    for r in results:
+        ko_fill(r)
+    by_id = {r["id"]: r for r in results}
+    pending = [{**x, **{k: by_id[x["id"]][k] for k in KO_FIELDS}} if x.get("id") in by_id else x for x in pending]
     pending_p.write_text(json.dumps(pending, ensure_ascii=False, indent=1), encoding="utf-8")
     for item in [r for r in results if r.get("decision") == "자동 적용"]:   # 비치명 — 백업 후 반영(codex_apply)
         try:
@@ -138,12 +213,14 @@ def main() -> int:
              f"- 승인 필요: {', '.join(r['id'] for r in need) if need else '없음'}",
              "- '확인할 파일 변경 없음(지적만)' = Codex가 수정본 파일을 만들지 않아 확인할 대상이 없었다는 뜻(지적만 기록, "
              "반영된 것 없음 — 코드 수정이 필요한 항목).", "",
-             "| ID | 종류 | 대상 | 확인 결과 | 처리 | 이유·목적(한국어) | 내용 |", "|---|---|---|---|---|---|---|"]
+             "| ID | 종류 | 대상 | 확인 결과 | 처리 | 이유·목적(한국어) | 즉시 적용 위험 | 내용 |",
+             "|---|---|---|---|---|---|---|---|"]
     lines += [f"| {r['id']} | {r['kind']} | {r.get('file', r.get('count', ''))} | {GATE_LABEL.get(r['gate'], r['gate'])} "
               f"{'· ' + '; '.join(r.get('reasons', [])) if r.get('reasons') else ''} | "
               f"{'자동 적용됨' if r.get('applied') else r.get('decision', '기록만')} | "
-              f"{(r.get('reason_ko') or '정보 없음')[:120]} / {(r.get('purpose_ko') or '정보 없음')[:80]} | "
-              f"{str(r.get('problem', ''))[:120]} |" for r in results]
+              f"{_cell(r['reason_ko'], 160)} / {_cell(r['purpose_ko'], 120)} | {_cell(r['risk_ko'], 160)} | "
+              f"{_cell(r.get('problem') or ('목록: ' + r['list_file'] if r.get('list_file') else ''), 120)} |"
+              for r in results]
     lines += ["", "승인할 제안 ID를 알려 주세요. 승인된 항목만 백업 후 반영됩니다(scripts/codex_apply.py)."]
     (OPS / f"codex_proposals_{today}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     ok = sum(1 for r in results if r["gate"] == "통과")

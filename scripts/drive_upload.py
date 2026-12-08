@@ -106,6 +106,43 @@ def _folder_url(parent: str, day: str) -> str | None:
     return None
 
 
+def _file_urls(path: str) -> dict[str, str]:
+    r = _rclone("lsjson", f"{REMOTE}:{path}", "--files-only")
+    try:
+        return {i["Name"]: f"https://drive.google.com/file/d/{i['ID']}/view"
+                for i in json.loads(r.stdout or "[]") if i.get("ID")}
+    except json.JSONDecodeError:
+        return {}
+
+
+def _relink_review(files: list[tuple[Path, str]], remote_dir: str) -> dict[str, str]:
+    """Codex 검토 md의 상대 링크 `](파일명)`을 Drive 보기 주소로 바꿔 다시 올린다(시맨틱 제안 목록 등).
+
+    로컬 원본은 상대 링크 그대로 둔다(저장소에서도 읽힘). 주소를 못 얻으면 상대 링크 사본이 남는다(비치명).
+    """
+    urls = _file_urls(remote_dir)
+    if not urls:
+        print("[경고] Drive 파일 주소 확인 실패 — 검토 문서 링크는 파일명으로 남음")
+        return {}
+    with tempfile.TemporaryDirectory() as tmp:
+        changed = 0
+        for src, name in files:
+            if not name.endswith(".md"):
+                continue
+            text = src.read_text(encoding="utf-8")
+            new = text
+            for fn, u in urls.items():
+                new = new.replace(f"]({fn})", f"]({u})")
+            if new != text:
+                (Path(tmp) / name).write_text(new, encoding="utf-8")
+                changed += 1
+        if changed:
+            r = _rclone("copy", tmp, f"{REMOTE}:{remote_dir}", "--no-traverse")
+            if r.returncode:
+                print(f"[경고] 링크 갱신본 업로드 실패: {r.stderr.strip()[-300:]}")
+    return urls
+
+
 def upload(day: str, extra: list[Path]) -> int:
     files = _collect(day, extra)
     if not files:
@@ -123,12 +160,13 @@ def upload(day: str, extra: list[Path]) -> int:
         print(f"[오류] Drive 업로드 실패({day}): {r.stderr.strip()[-400:]}")
         return 1
     url = _folder_url(parent, folder)
+    file_urls = _relink_review(files, f"{parent}/{folder}") if CATEGORY == REVIEW_CATEGORY else {}
     OPS.mkdir(parents=True, exist_ok=True)
     link_name = {"G1": f"drive_links_{day}.json", DOCS_CATEGORY: f"drive_links_docs_{day}.json"}.get(
         CATEGORY, f"drive_links_review_{day}.json")
     (OPS / link_name).write_text(json.dumps(
-        {"date": day, "folder_url": url, "files": [n for _, n in files]}, ensure_ascii=False, indent=1),
-        encoding="utf-8")
+        {"date": day, "folder_url": url, "files": [n for _, n in files], "file_urls": file_urls},
+        ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"[완료] Drive {parent}/{folder} — {len(files)}개 파일 · 폴더 {url or '(링크 확인 실패)'}")
     return 0
 

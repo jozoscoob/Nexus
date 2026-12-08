@@ -33,6 +33,9 @@ OUTPUT_DIR = "data/raw"
 # output_type=4 상한(2,000)을 넘어 매일 400을 받았다(2026-11-26 확인). 표준 요청으로 바로 받는다.
 # 2026-12-07: 표준 요청 응답의 realtime_start는 **요청일**이다(게시일 아님) → 이 계열은 release_time을
 #   비워 asof.py 규칙(DCOIL·DDFUEL·DHOIL·DGAS·VIXCLS)이 추정하게 한다(te_to_fred_impact_2026_12_07 §0-2).
+# 개정되는 IMF 월간 유지류 가격: ALFRED 최초 게시값만 과거 시점 입력으로 인정한다. 표준 응답(전 구간 폴백·첫 vintage
+# 이전 보충)은 이후 개정이 반영된 값일 수 있으므로 가용 시각 = 이번 수집 시각(소급 금지 — Codex 2026-12-08).
+FRED_FIRST_RELEASE_ONLY = {"PPOILUSDM", "PSOILUSDM", "PROILUSDM", "PSUNOUSDM"}
 FRED_NO_VINTAGE = {"VIXCLS", "DCOILBRENTEU", "DCOILWTICO", "DDFUELNYH", "DHOILNYH", "DGASNYH"}
 FRED_UNITS = {
     "FEDFUNDS": "%",
@@ -91,13 +94,16 @@ def _fetch(url: str, params: dict[str, Any], max_retries: int = 4) -> dict:
                     mode = "ALFRED" if "output_type" in params else "표준"
                     print(f"[경고] FRED 400: 계열={params.get('series_id')}, 요청={mode}, 사유={reason}")
                 else:
-                    print(f"[경고] API 400 응답 ({base}): 요청 거절. 건너뜀.")
+                    print(f"[경고] API 400 응답 ({httpx.URL(url).host}): 요청 거절. 건너뜀.")  # 경로 키(BOK) 비노출
                 return {}
             r.raise_for_status()
             return r.json()
         except (httpx.HTTPStatusError, httpx.RequestError) as e:
             if attempt == max_retries - 1:
-                raise RuntimeError(f"[오류] API 호출 실패 ({url}): {e}") from e
+                # URL·예외 원문에는 쿼리 키(FRED·EIA)나 경로 키(BOK)가 들어 있어 로그·실행 기록에 남기지 않는다
+                status = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else "-"
+                raise RuntimeError(f"[오류] API 호출 실패 ({httpx.URL(url).host}): "
+                                   f"{type(e).__name__} status={status}") from None
             time.sleep(delay)
             delay *= 2
     return {}
@@ -191,6 +197,14 @@ def fetch_fred_series(series_id: str, start: str, end: str) -> pd.DataFrame:
                     df = pd.concat([df2, df], ignore_index=True)
                     print(f"[정보] FRED {series_id}: 앞구간 {len(df2):,}건 병합 "
                           f"(총 {len(df):,}건)")
+    if series_id in FRED_FIRST_RELEASE_ONLY and not df.empty:
+        if "release_time" not in df.columns:
+            df["release_time"] = pd.NaT
+        unverified = df["release_time"].isna()
+        if unverified.any():
+            df.loc[unverified, "release_time"] = pd.Timestamp.now(tz="UTC").tz_localize(None)
+            print(f"[정보] FRED {series_id}: 최초 게시값 미확인 {int(unverified.sum()):,}건 — 가용 시각을 이번 수집 "
+                  "시각으로 둠(과거 시점 입력 제외)")
     df["unit"] = FRED_UNITS.get(series_id, "")
     return df
 

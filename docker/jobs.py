@@ -121,6 +121,21 @@ CHILD_ENV = {k: v for k, v in os.environ.items() if not (ROLE == "verifier" and 
 TAIL_CHARS = 4000
 ALERT_MAX_BYTES = 16384
 _lock = threading.Lock()
+SUMMARY_PREFIX = "__SUMMARY__"
+
+
+def _tail(out: str) -> str:
+    """출력 끝부분만 남기되 메일 요약 줄(__SUMMARY__)은 통째로 보존한다.
+
+    n8n은 tail에서 `__SUMMARY__`로 시작하는 줄을 찾아 메일을 만든다. 요약이 TAIL_CHARS보다
+    길면 앞부분(접두사 포함)이 잘려 '요약 생성 실패' 메일로 떨어졌다(2026-12-04·12-08).
+    """
+    lines = out.splitlines()
+    for i in range(len(lines) - 1, -1, -1):
+        if lines[i].startswith(SUMMARY_PREFIX):
+            rest = "\n".join(lines[:i] + lines[i + 1:])
+            return rest[-TAIL_CHARS:] + "\n" + lines[i]
+    return out[-TAIL_CHARS:]
 
 
 def run_job(name: str) -> tuple[int, dict]:
@@ -135,7 +150,7 @@ def run_job(name: str) -> tuple[int, dict]:
             log.write(f"$ {' '.join(argv)}\n{proc.stdout}{proc.stderr}\n")
             results.append({"step": " ".join(argv[1:]), "returncode": proc.returncode,
                             "seconds": round(time.time() - t0, 1),
-                            "tail": (proc.stdout + proc.stderr)[-TAIL_CHARS:]})
+                            "tail": _tail(proc.stdout + proc.stderr)})
             if proc.returncode != 0 and stop_on_fail:
                 break
     failed = [r["step"] for r in results if r["returncode"] != 0]

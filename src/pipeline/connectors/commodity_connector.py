@@ -184,33 +184,25 @@ def fetch_cpo_proxy_fred(start: str = "2017-01-01") -> pd.DataFrame:
     """
     IMF 팜유 글로벌 벤치마크 (FRED PPOILUSDM) — 한국 CIF CPO 대리 지표.
     주의: 월별 데이터. 실제 한국 CIF 가격은 MPOB/Reuters 수동 수집 필요.
+    2026-12-07: economic 커넥터와 같은 ALFRED 최초 게시본 경로로 받아 실측 게시일(release_time)을
+    보존한다 — 표준 요청은 최신 개정값만 주고 게시일이 없어, 10월 값(실제 게시 11-30)이 월간 규칙
+    추정일(11-15)에 '가용'으로 잡혔다. 실측일이 없는 앞구간만 asof 월간 규칙으로 추정.
     """
-    api_key = os.environ.get("FRED_API_KEY", "")
-    if not api_key:
+    if not os.environ.get("FRED_API_KEY", ""):
         print("[경고] FRED_API_KEY 미등록 — CPO 프록시 건너뜀")
         return pd.DataFrame()
+    from src.pipeline.connectors.economic_connector import fetch_fred_series
     try:
-        r = _get("https://api.stlouisfed.org/fred/series/observations", params={
-            "series_id": "PPOILUSDM",
-            "api_key": api_key,
-            "file_type": "json",
-            "observation_start": start,
-        })
-        obs = r.json().get("observations", [])
-        if not obs:
-            return pd.DataFrame()
-        df = pd.DataFrame(obs)[["date", "value"]]
-        df.columns = ["price_date", "value"]
-        df["price_date"] = pd.to_datetime(df["price_date"])
-        df["value"] = pd.to_numeric(df["value"], errors="coerce")
-        df["source_name"] = "FRED"
-        df["indicator_code"] = "CPO_GLOBAL_USD_MT_PROXY"
-        df["unit"] = "USD/mt"
-        df["ingested_at"] = pd.Timestamp.utcnow()
-        return df.dropna(subset=["value"])
-    except Exception as e:
+        df = fetch_fred_series("PPOILUSDM", start, date.today().isoformat())
+    except Exception as e:                                     # noqa: BLE001 — 비치명(경고 후 건너뜀)
         print(f"[경고] FRED CPO 프록시 수집 실패: {e}")
         return pd.DataFrame()
+    if df.empty:
+        return df
+    df["indicator_code"] = "CPO_GLOBAL_USD_MT_PROXY"
+    df["unit"] = "USD/mt"
+    df["ingested_at"] = pd.Timestamp.utcnow()
+    return df
 
 
 # ── 3. ARS/USD 공식 환율 (api.bcra.gob.ar — 인증 불필요) ─────────────────────

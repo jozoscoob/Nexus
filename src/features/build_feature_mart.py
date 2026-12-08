@@ -57,7 +57,7 @@ import duckdb
 import pandas as pd
 import yaml
 
-from src.pipeline.asof import revision_status
+from src.pipeline.asof import available_trading_day, revision_status
 
 RAW_DIR = os.environ.get("NEXUS_DATA_ROOT", "data/raw")
 GOLD_DIR = Path("data/gold")
@@ -77,10 +77,10 @@ TARGET_TIME_BASES = {"CME_SESSION", "EXCHANGE_SETTLEMENT"}
 # 자동 판정(행 수 많은 쪽 등)은 조용히 틀리므로 **명시적으로** 우선순위를 적는다.
 SUPERSEDES: dict[str, tuple[str, str]] = {
     # 대체될 파일 : (상위집합 파일, 사유)
-    "te_commodities_historical.parquet": (
-        "te_commodities_usd_mt.parquet",
-        "단위정규화(value_usd_mt)를 더한 검증된 상위집합 (D8)",
-    ),
+    # 2026-12-07: te_commodities_usd_mt → te_commodities_historical 대체를 해제했다. 단위정규화 파일은
+    #   환산 규칙이 없는 에너지·BDI 행이 converted=False로 결측화되고(마트에서 TE_HEATING_OIL 등 소실),
+    #   환산값의 unit·available_at(환율 게시일 미반영)도 원 계열 그대로라 모델 입력으로 부적합하다.
+    #   마트는 원 TE 계열을 쓰고, 정규화 파일은 조달 대체유 축·도착가 폴백이 직접 읽는다(EXCLUDE_PREFIXES).
 }
 # 단위정규화 파일에서 원 value 대신 쓸 컬럼(converted=True인 행만)
 NORMALIZED_VALUE_COL = "value_usd_mt"
@@ -115,7 +115,8 @@ class Loaded:
 # A-271(2026-09-14): 예보 층(climate_forecast_*.parquet — price_date=발행일·lead별 다중 값)은 마트 미등재(A-263 설계).
 #   재귀 글로브가 이를 적재하면 (지표, event_time) 값충돌 게이트가 정당 차단해 readiness 잡이 죽는다.
 EXCLUDE_PREFIXES: tuple[str, ...] = ("climate_forecast", "gdelt_raw",   # gdelt_raw: 병행 비교 전용(2026-12-07)
-                                     "agtransport")   # AgTransport 운임·basis: 저장 전용(2026-12-07)
+                                     "agtransport",   # AgTransport 운임·basis: 저장 전용(2026-12-07)
+                                     "te_commodities_usd_mt")   # 단위정규화 사본: 소비 모듈 직접 읽기 전용(위 SUPERSEDES 주석)
 SNAPSHOT_RE = re.compile(r"^(.*)_(\d{8})$")   # <계열>_<YYYYMMDD>.parquet 일자 스냅샷
 
 
@@ -170,7 +171,9 @@ def load_long(raw_dir: str = RAW_DIR) -> Loaded:
             "indicator_code": df["indicator_code"].astype(str),
             "value": pd.to_numeric(val, errors="coerce"),
             "event_time": pd.to_datetime(df["event_time"], errors="coerce"),
-            "available_at": pd.to_datetime(df["available_at"], errors="coerce"),
+            # 가용 시각은 UTC로 변환한 뒤 시간대를 뗀다(+09:00 같은 오프셋 시각이 벽시계로 남아 거래일이
+            # 어긋나는 것 방지 — 시간대 없는 값은 프로젝트 관례대로 UTC로 본다). event_time은 날짜 의미라 벽시계 유지.
+            "available_at": pd.to_datetime(df["available_at"], errors="coerce", utc=True).dt.tz_localize(None),
             "source_vintage": df.get("source_vintage", pd.Series([None] * len(df))).astype("string"),
             "unit": df.get("unit", pd.Series("UNSPECIFIED", index=df.index)).astype("string"),
             "target_eligible": eligible_raw.fillna(False).astype(bool),
@@ -184,6 +187,8 @@ def load_long(raw_dir: str = RAW_DIR) -> Loaded:
         m = SNAPSHOT_RE.match(os.path.splitext(name)[0])
         sub["_family"] = m.group(1) if m else name
         sub["_snap"] = m.group(2) if m else ""
+        ing = pd.to_datetime(df["ingested_at"], errors="coerce", utc=True) if "ingested_at" in df.columns             else pd.Series(pd.NaT, index=df.index, dtype="datetime64[ns, UTC]")
+        sub["_ing"] = ing.reindex(sub.index).dt.tz_convert(None)
         if sub.empty:
             skipped.append(f"{name} — 유효 관측 0건")
             continue
@@ -204,7 +209,12 @@ def load_long(raw_dir: str = RAW_DIR) -> Loaded:
     for col in ("event_time", "available_at"):
         if getattr(long[col].dtype, "tz", None) is not None:
             long[col] = long[col].dt.tz_localize(None)
-        long[col] = long[col].dt.normalize()
+    # available_at을 거래일로 내리기 전에 장 마감 이후 시각은 **다음 날**로 보낸다(2026-12-08 Codex).
+    #   수집 시각으로 캡된 행(asof A-242/A-254)은 21:13 UTC처럼 그날 CBOT 마감(14:20 ET) 뒤에 찍히는데,
+    #   단순 내림이면 그날 거래일 입력이 되어 마감 후 정보가 섞인다. 기준은 서머타임 마감(18:20 UTC)으로
+    #   보수적으로 잡는다. 자정 시각(발표일·규칙 추정)은 영향 없음.
+    long["available_at"] = available_trading_day(long["available_at"])
+    long["event_time"] = long["event_time"].dt.normalize()
 
     # ① 결정적 dedup — 같은 (지표, available_at)에서 event_time이 늦은 관측을 남긴다.
     #    "t에 알 수 있었던 가장 최신 관측"이라는 정의를 코드로 못박는 지점.
@@ -228,20 +238,89 @@ def load_long(raw_dir: str = RAW_DIR) -> Loaded:
             f"[오류] 동일 indicator_code에 단위가 여러 개인 지표 {len(unit_clash):,}종: {sample}. "
             "단위별 지표코드로 분리하세요.")
 
-    # ⓪ 같은 커넥터의 일자 스냅샷끼리 겹치는 (지표, event_time)은 최신 스냅샷만 남긴다(2026-11-19).
-    #    예: commodity_data_20261117의 11-17 봉은 수집 시점 장중 값, _20261119의 같은 봉은 확정 값.
+    # ⓪ 같은 커넥터의 일자 스냅샷끼리 겹치는 (지표, event_time) 정리(2026-11-19, 개정 소급 차단 2026-12-08 Codex).
+    #    '확정 행' = 그 날짜 거래 마감(보수적으로 19:20 UTC) 뒤에 수집된 행. 그 전 수집 행은 장중 봉·전망치.
+    #    · 장중 미완성 봉은 같은 날짜 확정 행이 생기면 버린다(예: commodity_data_20261117의 11-17 봉).
+    #    · 확정 값이 스냅샷 사이에 같으면 최신 스냅샷 행을 남긴다(현행 코드의 가용일 규칙이 반영되도록).
+    #    · 확정 값이 바뀌었으면 최신 값을 쓰되, 실측 vintage(source_vintage — 예: ALFRED 최초 게시일)가 없으면
+    #      가용일을 **그 값이 처음 수집된 시각 이후**로 늦춘다. 규칙 추정 가용일을 그대로 두면 나중에 바뀐 값이
+    #      과거 시점 입력으로 보이기 때문(미래 정보 소급). 바뀌기 전 값은 그 시점까지만 유효하므로 함께 남긴다.
+    #    · 확정 행이 없으면(전망치) 최신 스냅샷 — 전망 행 가용일은 수집 시각으로 캡되어 있음(asof A-195).
     #    서로 다른 파일 계열·같은 파일 안의 충돌은 그대로 아래 게이트에서 실패한다(지표코드 설계 오류).
+    long["_rev"] = False
+    lat = pd.Index([])                      # 개정값(첫 확정 값 이후) 행 — 아래 '옛 값 되살림' 정리 대상
     snap = long["_snap"] != ""
     if snap.any():
-        newest = long[snap].groupby(["_family", "indicator_code", "event_time"])["_snap"].transform("max")
-        stale = long.index[snap][long.loc[snap, "_snap"].to_numpy() != newest.to_numpy()]
+        s_ = long[snap].copy()
+        g = ["_family", "indicator_code", "event_time"]
+        # 한 스냅샷(같은 파일) 안에서 값이 둘이면 개정이 아니라 지표코드 설계 오류 — 확정·장중 구분 전에 전 행 검사
+        intra = s_.groupby(g + ["_snap"])["value"].nunique()
+        intra = intra[intra > 1]
+        if len(intra):
+            sample = "; ".join(f"{i[1]}@{pd.Timestamp(i[2]).date()}({i[3]})" for i in intra.index[:5])
+            raise RuntimeError(
+                f"[오류] 한 스냅샷 안에서 같은 (지표, event_time)에 값이 여러 개인 조합 {len(intra):,}건 — "
+                f"예: {sample}. 파서에서 축을 지표코드에 반영해 분리하세요.")
+        close_utc = s_["event_time"].dt.normalize() + pd.Timedelta(hours=19, minutes=20)
+        s_["_final"] = s_["_ing"].isna() | (s_["_ing"] >= close_utc)
+        has_final = s_.groupby(g)["_final"].transform("any")
+        n_prov = int((~s_["_final"] & has_final).sum())
+        fin = s_[s_["_final"]].sort_values(g + ["_snap"])
+        runs = fin.iloc[0:0].assign(_later=pd.Series(dtype=bool))
+        if len(fin):
+            # 같은 값이 이어지는 구간(run)마다 최신 스냅샷 행을 남기고(현행 코드의 가용일 규칙 반영),
+            # 그 값이 처음 수집된 시각(=실제로 손에 넣은 시각)을 따로 기억한다
+            changed = fin["value"].ne(fin.groupby(g)["value"].shift())
+            fin["_run"] = changed.astype(int).groupby([fin[c] for c in g]).cumsum()
+            fin["_ing_first"] = fin.groupby(g + ["_run"])["_ing"].transform("min")
+            runs = fin.groupby(g + ["_run"]).tail(1).copy()
+            later = runs.groupby(g).cumcount() > 0                 # 첫 확정 값 이후의 개정값
+            verified = runs["source_vintage"].notna() & (runs["source_vintage"].astype("string").str.len() > 0)
+            seen = available_trading_day(runs["_ing_first"])
+            rule = runs["available_at"]
+            # 가용일 하한(발표 규칙): 현행 규칙 추정값. 단 그 값이 수집 시각으로 찍힌 행(IMF 최초값 전용·
+            #   전망/관측 캡)이면 하한은 '처음 수집한 날'이다 — 같은 값을 다시 받을 때마다 가용일이 밀리지 않게.
+            stamp = seen.notna() & rule.eq(available_trading_day(runs["_ing"]))
+            floor = rule.where(~stamp, seen)
+            # 실측 vintage는 실측 그대로. 미검증 개정값은 발표 하한과 처음 수집된 날 중 늦은 쪽(소급 금지)
+            revised = later & ~verified & seen.notna()
+            avail = floor.where(~revised, floor.where(floor >= seen, seen))
+            runs["available_at"] = avail.where(~verified, rule)
+            # 목표변수는 입력이 아니라 정답 라벨 — 정산가 정정은 최종 값 하나만(세션당 1행 계약)
+            is_tgt = runs["indicator_code"].isin(TARGET_CANDIDATES)
+            last_idx = runs.groupby(g).tail(1).index
+            # 이전 값은 다음 값이 가용해지기 전까지만 유효 — 뒤 값보다 늦게(같게) 가용해지는 이전 값은 끝내 안 쓰이므로 제거
+            rv = runs.iloc[::-1]
+            nxt_min = pd.to_datetime(
+                rv.groupby([rv[c] for c in g])["available_at"].transform(lambda s: s.shift().cummin())
+            ).reindex(runs.index)
+            drop = runs.index[(~runs.index.isin(last_idx))
+                              & (is_tgt | (nxt_min.notna() & (runs["available_at"] >= nxt_min)))]
+            runs = runs.drop(index=drop)
+            runs["_rev"] = runs.groupby(g)["value"].transform("size") > 1
+            runs["_later"] = runs.groupby(g).cumcount() > 0
+            long.loc[runs.index, "available_at"] = runs["available_at"]
+            long.loc[runs.index, "_rev"] = runs["_rev"]
+            lat = runs.index[runs["_later"]]
+        keep_prov = (s_[~has_final].sort_values(g + ["_snap"]).drop_duplicates(g, keep="last").index)
+        stale = long.index[snap].difference(runs.index.union(keep_prov))
+        n_rev = int(runs.loc[runs["_rev"]].groupby(g).ngroups) if len(runs) and runs["_rev"].any() else 0
+        if n_prov:
+            print(f"[정리] 장중·미확정 행 {n_prov:,}건 → 같은 날짜 확정 값 채택")
+        if n_rev:
+            print(f"[정리] 실측 vintage 없는 확정 값 개정 {n_rev:,}건 — 개정값은 처음 수집된 뒤부터만 사용(소급 금지)")
         if len(stale):
-            print(f"[정리] 같은 계열 일자 스냅샷 중복 {len(stale):,}행 → 최신 스냅샷 값 채택")
-            long = long.drop(index=stale)
-    long = long.drop(columns=["_family", "_snap"])
+            print(f"[정리] 같은 계열 일자 스냅샷 겹침 {len(stale):,}행 정리")
+        long = long.drop(index=stale)
 
     key = ["indicator_code", "event_time"]
-    clash = long.groupby(key)["value"].nunique()
+    # 충돌 게이트 — 아래 '옛 값 되살림' 정리보다 **먼저** 검사한다(정리가 계열 간 충돌을 가리지 않게).
+    #   ⓪에서 남긴 미검증 개정 사슬(값마다 가용일이 다름)은 계열 뭉침이 아니므로 계열별 마지막 값만 대표로 검사 —
+    #   계열을 유지해야 서로 다른 계열의 충돌이 가려지지 않는다
+    rev = long["_rev"]
+    check = pd.concat([long[~rev],
+                       long[rev].sort_values("available_at").groupby(key + ["_family"]).tail(1)])
+    clash = check.groupby(key)["value"].nunique()
     clash = clash[clash > 1]
     if len(clash):
         top = clash.sort_values(ascending=False).head(5)
@@ -251,6 +330,19 @@ def load_long(raw_dir: str = RAW_DIR) -> Loaded:
             f"[오류] 동일 (지표, event_time)에 값이 여러 개인 조합 {len(clash):,}건 — "
             f"지표코드가 서로 다른 계열을 뭉개고 있습니다. 예: {detail}. "
             f"파서에서 축(단위·상품군·지역)을 코드에 반영해 분리하세요.")
+    long = long.drop(columns=["_rev", "_family", "_snap", "_ing"])
+
+    # 늦게 가용해진 개정값이 그보다 새 관측(event_time이 늦은 행)을 밀어내면 안 된다 — 개정값이 가용해질
+    #   때 이미 더 새 관측이 가용했다면 그 개정값은 '최신 관측'이 될 수 없으므로 제외(옛 값 되살림 방지)
+    lat = lat.intersection(long.index)
+    if len(lat):
+        o = long.sort_values(["indicator_code", "available_at", "event_time"])
+        mx = o.groupby(["indicator_code", "available_at"])["event_time"].transform("max")
+        cmx = mx.groupby(o["indicator_code"]).cummax()
+        buried = o.index[o.index.isin(lat) & (cmx > o["event_time"])]
+        if len(buried):
+            print(f"[정리] 더 새 관측보다 늦게 가용해진 과거 날짜 개정값 {len(buried):,}행 제외(옛 값 되살림 방지)")
+            long = long.drop(index=buried)
 
     before = len(long)
     long = (long.sort_values(["indicator_code", "available_at", "event_time", "source_vintage"])

@@ -219,6 +219,7 @@ def to_frame(records: list[dict]) -> pd.DataFrame:
 def run() -> Path | None:
     """5개 데이터셋 전체 수집 → as-of 부여 → parquet. 데이터셋별 실패는 비치명, 전부 실패면 종료 코드 1."""
     records: list[dict] = []
+    failed: list[str] = []
     for label, dataset, where, parser in DATASETS:
         try:
             raw = fetch_dataset(dataset, where)
@@ -226,9 +227,15 @@ def run() -> Path | None:
         except (CircuitOpen, httpx.RequestError, RuntimeError, ValueError) as e:
             print(f"[경고] {label} 수집 실패: {type(e).__name__}: {e}")
             record(label, error=f"{type(e).__name__}")
+            failed.append(label)
             continue
-        record(label, rows=len(parsed))
-        print(f"[정보] {label}: 원천 {len(raw):,}행 → {len(parsed):,}건")
+        usable = len(to_frame(parsed))                          # 정리(결측·충돌 제외) 뒤 실제로 남는 건수
+        record(label, rows=usable)
+        print(f"[정보] {label}: 원천 {len(raw):,}행 → 파싱 {len(parsed):,}건 → 사용 가능 {usable:,}건")
+        if usable == 0:                                        # 응답은 왔지만 쓸 행이 없으면 실패로 취급(기존 파일 보존)
+            print(f"[경고] {label}: 정리 후 사용 가능한 행 0건 — 실패로 처리")
+            failed.append(label)
+            continue
         records.extend(parsed)
 
     df = to_frame(records)
@@ -238,7 +245,13 @@ def run() -> Path | None:
     df = attach_asof(df, source=SOURCE_NAME)
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     out = Path(OUTPUT_DIR) / f"{FILE_PREFIX}_{date.today():%Y%m%d}.parquet"
-    df.to_parquet(out, index=False)
+    if failed and out.exists():
+        # 같은 날 재실행이 일부 실패하면 그날의 완전한 스냅샷을 덮어쓰지 않는다
+        print(f"[경고] AgTransport 일부 실패({', '.join(failed)}) — 기존 {out.name} 유지, 이번 결과 미저장")
+        return out
+    tmp = out.with_suffix(".parquet.tmp")
+    df.to_parquet(tmp, index=False)
+    os.replace(tmp, out)                                       # 원자적 교체(쓰기 도중 중단 시 반쪽 파일 방지)
     summary = df.groupby("indicator_code")["price_date"].agg(["size", "min", "max"])
     for code, r in summary.iterrows():
         print(f"[정보]   {code}: {int(r['size']):,}건 {r['min']:%Y-%m-%d}~{r['max']:%Y-%m-%d}")

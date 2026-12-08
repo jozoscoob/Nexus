@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from src.forecasting.te_twin_splice import TE_TWINS, TWIN_LABEL, splice_after_te
+from src.pipeline.asof import available_trading_day
 
 RAW_DIR = Path("data/raw")
 OUT_PATH = RAW_DIR / "structural_indicators.parquet"
@@ -64,7 +65,8 @@ def load_inputs(raw_dir: Path = RAW_DIR) -> pd.DataFrame:
     if not parts:
         return pd.DataFrame(columns=["indicator_code", "price_date", "value", "available_at"])
     out = pd.concat(parts, ignore_index=True)
-    out["price_date"], out["available_at"] = _dates(out["price_date"]), _dates(out["available_at"])
+    # 가용 시각은 마감 뒤면 다음 거래일로(마트와 같은 규칙 — 파생 행이 입력보다 일찍 가용해지지 않게)
+    out["price_date"], out["available_at"] = _dates(out["price_date"]), available_trading_day(out["available_at"])
     out["value"] = pd.to_numeric(out["value"], errors="coerce")
     out = out.dropna(subset=["price_date", "value", "available_at"])
     return (out.sort_values("available_at")
