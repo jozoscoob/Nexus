@@ -183,8 +183,17 @@ def parse_gain_pdf(pdf_path: Path, category: str) -> Optional[dict]:
     }
 
 
-def run(gain_dir: Path = GAIN_DIR, output_dir: Path = OUTPUT_DIR) -> None:
-    """GAIN PDF 전체 판독·요약·집계."""
+def run(gain_dir: Path = GAIN_DIR, output_dir: Path = OUTPUT_DIR,
+        incremental: bool = False) -> None:
+    """GAIN PDF 판독·집계. incremental=True면 기존 parquet 행은 보존하고 신규 파일만 판독함
+    (서버는 sparse checkout으로 기존 PDF가 디스크에 없으므로 '파일 없음=행 삭제'를 하지 않음)."""
+    out_path = output_dir / "gain_historical.parquet"
+    existing = pd.DataFrame()
+    known: set[str] = set()
+    if incremental and out_path.is_file():
+        existing = pd.read_parquet(out_path)
+        known = set(existing["note"].astype(str))
+        print(f"[정보] 증분 모드 — 기존 {len(existing)}행 보존, 신규 파일만 판독")
     categories = {"Oilseeds": gain_dir / "Oilseeds",
                   "Biofuels": gain_dir / "Biofuels"}
     records: list[dict] = []
@@ -198,6 +207,8 @@ def run(gain_dir: Path = GAIN_DIR, output_dir: Path = OUTPUT_DIR) -> None:
         if not pdfs:
             print(f"[정보] {sub} — PDF 없음.")
             continue
+        if known:
+            pdfs = [pp for pp in pdfs if pp.name not in known]
         print(f"[C-04] GAIN {category}: {len(pdfs)}개 PDF 판독 중...")
         for f in pdfs:
             total += 1
@@ -212,15 +223,20 @@ def run(gain_dir: Path = GAIN_DIR, output_dir: Path = OUTPUT_DIR) -> None:
                 failed += 1
 
     if not records:
-        print("[경고] 처리된 GAIN PDF 없음. (폴더 비었거나 파일명 규칙 불일치)")
+        if incremental:
+            print("[완료] 신규 GAIN PDF 없음 — parquet 변경 없음")
+        else:
+            print("[경고] 처리된 GAIN PDF 없음. (폴더 비었거나 파일명 규칙 불일치)")
         return
 
-    df = pd.DataFrame(records).sort_values(
-        ["category", "price_date", "country"]).reset_index(drop=True)
+    df = pd.DataFrame(records)
     output_dir.mkdir(parents=True, exist_ok=True)
-    out_path = output_dir / "gain_historical.parquet"
     # D-023: GAIN 보고서는 발행일에 즉시 공개 — price_date가 곧 이용 가능 시점
     df = attach_asof(df, source="USDA_FAS_GAIN_PDF")
+    if not existing.empty:
+        df = (pd.concat([existing, df], ignore_index=True)
+              .drop_duplicates(subset=["note"], keep="last"))
+    df = df.sort_values(["category", "price_date", "country"]).reset_index(drop=True)
     df.to_parquet(out_path, index=False)
 
     print(f"\n[완료] GAIN 판독 집계 → {out_path}")
@@ -235,5 +251,6 @@ def run(gain_dir: Path = GAIN_DIR, output_dir: Path = OUTPUT_DIR) -> None:
 
 
 if __name__ == "__main__":
-    target = Path(sys.argv[1]) if len(sys.argv) > 1 else GAIN_DIR
-    run(gain_dir=target)
+    args = [a for a in sys.argv[1:] if a != "--incremental"]
+    target = Path(args[0]) if args else GAIN_DIR
+    run(gain_dir=target, incremental="--incremental" in sys.argv[1:])

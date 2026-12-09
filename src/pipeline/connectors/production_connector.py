@@ -27,6 +27,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import report_sources, track  # noqa: E402
 from src.pipeline.http_limits import CircuitOpen, limited_get  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
@@ -225,7 +226,8 @@ NASA_POWER_PARAMS: dict[str, tuple[str, str]] = {
     "PRECTOTCORR":       ("mm/day",      "강수(수분 공급)"),
     "RH2M":              ("%",           "상대습도(병해·증산)"),
     "ALLSKY_SFC_SW_DWN": ("MJ/m^2/day",  "전천 일사(광합성 에너지)"),
-    "ALLSKY_SFC_PAR_TOT":("W/m^2",       "광합성유효복사 PAR"),
+    # AG 커뮤니티 월간 PAR은 MJ/m^2/day(값 2~13 — W/m^2이면 수십~수백). 아카이브·Codex D1(2026-12-08)과 일치
+    "ALLSKY_SFC_PAR_TOT":("MJ/m^2/day",  "광합성유효복사 PAR"),
     "GWETROOT":          ("0-1",         "근권 토양수분(가뭄)"),
     "GWETTOP":           ("0-1",         "표층 토양수분"),
 }
@@ -621,6 +623,8 @@ def fetch_fas_esr_world(start_year: int = 2010) -> pd.DataFrame:
     df = pd.DataFrame(rows)
     df["price_date"] = pd.to_datetime(df["price_date"], errors="coerce")
     df["ingested_at"] = pd.Timestamp.now("UTC")
+    # MY{start_year}는 전년 9월 주부터 보고됨 — 분석창(start_year-01-01) 이전 주는 제외(품질검사 date_range)
+    df = df[df["price_date"] >= pd.Timestamp(f"{start_year}-01-01")]
     print(f"[정보] FAS ESR 세계 합계·중국: {len(df)}행 · {df['indicator_code'].nunique()}개 계열")
     return dedupe_esr_marketing_year_boundary(df.dropna(subset=["value"]))
 
@@ -669,17 +673,18 @@ def normalize_price_dates(frames: list[pd.DataFrame]) -> pd.DataFrame:
     return pd.concat(normalized, ignore_index=True)
 
 
+@report_sources("production")
 def run() -> None:
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     today = date.today().strftime("%Y%m%d")
     frames = [
-        fetch_usda_nass_soybeans(),                    # year__GE=2010 (A-080)
-        fetch_faostat_soybeans(),                      # year_start=2020
-        fetch_argentina_indec(),
-        fetch_nasa_power_agromet(),                    # start_date=2020-01-01
-        fetch_perplexity_production_regions(),
-        fetch_fas_esr_soybean_oil(),
-        fetch_fas_esr_world(),                         # MY2010~ 세계 합계·중국(승인자 2026-12-03)
+        track("USDA NASS", fetch_usda_nass_soybeans()),  # year__GE=2010 (A-080)
+        track("FAOSTAT", fetch_faostat_soybeans()),  # year_start=2020
+        track("INDEC", fetch_argentina_indec()),
+        track("NASA POWER", fetch_nasa_power_agromet()),  # start_date=2020-01-01
+        track("Perplexity 산지", fetch_perplexity_production_regions()),
+        track("FAS ESR 대두유", fetch_fas_esr_soybean_oil()),
+        track("FAS ESR 세계", fetch_fas_esr_world()),  # MY2010~ 세계 합계·중국(승인자 2026-12-03)
     ]
     frames = [f for f in frames if not f.empty]
     if not frames:

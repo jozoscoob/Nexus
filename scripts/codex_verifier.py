@@ -39,10 +39,17 @@ DATA_PROMPT = COMMON + (
     "available_at < event_time; no future available_at; (b) duplicate keys using dup_key_columns from the summary "
     "(layers with mart_excluded=true are reference-only); (c) units, scales, date gaps, stale sources versus "
     "their release cycle; (d) code paths in /repo/src/pipeline that could report a failed source as success. "
+    "KNOWN TRAITS (Codex 2026-12-07 A3/A5/A9): first read /repo/config/codex_known_source_traits.yaml. Archive "
+    "cutoffs, known gaps (e.g. shutdown months) and value definitions listed there are documented source traits — "
+    "do not report them as defects; report only gaps or ranges that differ from that file. Two asof.py rules are "
+    "intended, not defects: (i) the intraday 1-day lag (RELEASE_RULES kind=immediate, lag_days=1 → available_at = "
+    "next day 00:00 UTC for indicators finalised after the CBOT 14:20 ET close) is a leak guard, not 'future "
+    "availability'; (ii) attach_asof caps an estimated available_at at ingested_at when the API already returned "
+    "the value (release_time is a rule-based estimate; the +1 day design lag is kept). "
     "If you can fix a data problem, write the corrected file to the SAME relative path under "
     "/work/staging/public and record it. OUTPUT FILES: (1) /work/out/data/proposals.json — a JSON list of "
     "objects {\"file\": <path relative to public/>, \"problem\": str, \"fix\": str, \"severity\": "
-    "\"치명\"|\"높음\"|\"참고\", \"staging_written\": true|false}; use [] if none. (2) optional code patches as "
+    "\"치명\"|\"높음\"|\"참고\", \"staging_written\": true|false, \"reason_ko\": one Korean sentence on why this matters, \"purpose_ko\": one Korean sentence on what the fix achieves}; use [] if none. (2) optional code patches as "
     "unified diffs in /work/out/data/patches/*.diff. Finally print a Korean markdown table to stdout: "
     "파일 | 심각도(치명/높음/참고) | 내용 | 근거(통계 키·코드 줄·행 예시).\n"
 )
@@ -86,11 +93,46 @@ SUMMARIZE_PROMPT = COMMON + (
     "date and period covered; 5-8 key points for soybean oil (supply, demand, trade, policy, prices, logistics), each "
     "with the page or section it came from; numbers quoted exactly with units; what changed since the previous "
     "issue if the text says so; implications for soybean-oil procurement stated as conditional hypotheses, never as "
-    "advice; and a short Korean summary (5 lines). Then write /work/out/summarize/review.json: a JSON list of "
+    "advice; and a short Korean summary (5 lines). For USDA FAS GAIN reports (path contains /GAIN/) also add a "
+    "section '## 핵심 내용 (관점별)': 4-8 Korean bullets read through 1-3 relevant analyst perspectives chosen "
+    "from [P1-01 거시·정책] (commodity balance, policy, prices), [P1-02 지정학] (trade measures, sanctions, routes), "
+    "[P1-03 기후] (weather, crop conditions), [P1-04 공급망] (crush, logistics, trade flows), [P1-05 뉴스·심리] "
+    "(market narrative, sentiment) and [C-04 문서] (document reliability, data gaps); start each bullet with its tag "
+    "and end it with a page locator such as (p.3). Then write /work/out/summarize/review.json: a JSON list of "
     "{\"doc\": pdf path, \"kind\": \"needs_approval\"|\"unclear\", \"topic\": short title, \"detail\": what and why, "
     "\"evidence\": page/section} for anything that needs the owner's decision (e.g. a proposed dictionary or ontology "
     "change, a conflict with stored data) or that you could not establish (garbled tables, missing pages, numbers that "
     "contradict each other). Use [] if none. Do not invent facts; write '정보 없음' when the text does not say.\n"
+)
+
+
+MARKET_PROMPT = (
+    "You are the daily soybean-oil market intelligence analyst for the Nexus procurement project, running in an "
+    "isolated server container on a fixed schedule (this replaces a laptop automation, so it must work unattended). "
+    "Layout: /work/inputs/market is READ-ONLY input prepared by the pipeline; write only under /work/out/market. "
+    "You may use the web search tool; you cannot fetch pages directly, so cite the URL and date the search shows. "
+    "Use the installed skills $soybean-oil-web-intelligence (sources, provenance, publication vs event dates) and "
+    "$soybean-oil-rfq-brokerage (market mechanisms, evidence standards). Read the role files under "
+    "/work/inputs/market/.claude/agents/ (P1-05 news and sentiment, P1-01 commodity analyst, C-08 data quality) and, "
+    "if present, the nexus-pipeline-verification skill under /work/inputs/market/.agents/. Independent agents are "
+    "not available here: apply each role's criteria yourself and label it 'role-guided review'. Never claim a "
+    "review ran without evidence.\n"
+    "STEPS: (1) Read /work/inputs/manifest_market.json. C-08 check first: is there a digest for today "
+    "(digest_for_today), its run date, the RSS collection manifest (per-feed counts) and the daily summary; report "
+    "missing or stale artifacts explicitly and use endpoint counts only from a manifest of the same run date. "
+    "(2) P1-01 framing: soybean oil first, then soybeans/meal/crush, competing oils (palm, sunflower, rapeseed), "
+    "biofuel policy (RFS, 45Z, Indonesia/Brazil mandates), weather in key origins, trade and logistics. "
+    "(3) P1-05: search the web for news from the last 48 hours on those topics; keep publication and event dates, "
+    "URLs, deduplicate overlapping reports; record searches that returned nothing. (4) Combine the verified web "
+    "evidence with the pipeline digest and 7-day signals. (5) Write 3-5 market observations for human review, "
+    "each separating observed evidence, attributed estimates and your inference, with dated links. Never produce "
+    "Buy/Hold or any trading instruction; never rely on model outputs whose quality gate failed. Write '정보 없음' "
+    "for facts you cannot establish.\n"
+    "OUTPUT: write the full report to /work/out/market/market_report.md in Korean (headings may keep English "
+    "terms), with sections: 실행 정보(KST date, run start, inputs used); 수집·검토 상태(digest/manifest coverage, "
+    "per-feed successes/failures where verified, searches done); 시장 관찰 3~5건; 출처 목록(URL, publisher, "
+    "publication date, event date); 역할별 검토 근거(P1-05, P1-01, C-08 — role-guided); 공백·차단 사항. Then print "
+    "a 5-line Korean brief to stdout: date, top changes, blockers.\n"
 )
 
 
@@ -110,8 +152,11 @@ def run(stage: str) -> int:
         print(f"[경고] codex CLI 또는 로그인 없음 — {stage} 검증 미실행")
         return 0
     prompt = {"data": DATA_PROMPT, "semantic": SEMANTIC_PROMPT, "investigate": INVESTIGATE_PROMPT,
-              "summarize": SUMMARIZE_PROMPT}[stage]
-    cmd = ["codex", "exec", "--sandbox", "danger-full-access", "--skip-git-repo-check", "-C", str(WORK), prompt]
+              "summarize": SUMMARIZE_PROMPT, "market": MARKET_PROMPT}[stage]
+    cmd = ["codex", "exec", "--sandbox", "danger-full-access", "--skip-git-repo-check", "-C", str(WORK)]
+    if stage == "market":   # 웹 검색은 시장 단계만 — 프록시가 OpenAI 도메인만 허용하므로 검색도 OpenAI 경유
+        cmd += ["-c", 'web_search="live"']
+    cmd.append(prompt)
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=str(WORK))
     (out / "report.md").write_text(
         f"# Codex 검증 — {stage} · {date.today()}\n\n격리 컨테이너 실행 · 종료 코드 {proc.returncode}\n\n"
@@ -125,6 +170,6 @@ def run(stage: str) -> int:
 
 if __name__ == "__main__":
     s = sys.argv[1] if len(sys.argv) > 1 else ""
-    if s not in ("data", "semantic", "investigate", "summarize"):
-        raise SystemExit("[오류] 사용법: codex_verifier.py data|semantic|investigate|summarize")
+    if s not in ("data", "semantic", "investigate", "summarize", "market"):
+        raise SystemExit("[오류] 사용법: codex_verifier.py data|semantic|investigate|summarize|market")
     sys.exit(run(s))

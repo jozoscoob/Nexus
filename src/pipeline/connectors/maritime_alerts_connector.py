@@ -25,6 +25,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import report_sources, track  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 UA = "Mozilla/5.0 (compatible; nexus-research/1.0)"
@@ -142,8 +143,10 @@ def to_long(news: pd.DataFrame, nga: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+@report_sources("maritime_alerts")
 def run() -> None:
-    news, nga = fetch_news_alerts(), fetch_nga()
+    news = track("Google News 해사경보", fetch_news_alerts())
+    nga = track("NGA 항행경보", fetch_nga(), optional=True)
     df = to_long(news, nga)
     if df.empty:
         print("[경고] 해사 경보 0건 — 원천 응답 없음(비치명)")

@@ -1558,6 +1558,72 @@ energy_and_biofuel:
   source_code: GH-README,GH-P105
   status: active
   owner_agent: P1-06
+- term_id: TERM-252
+  canonical: 'Indonesia B50 Biodiesel Mandate'
+  canonical_ko: '인도네시아 B50 바이오디젤 의무'
+  class: BiofuelPolicy
+  category: 에너지·바이오연료
+  subcategory: 바이오연료 정책
+  abbr: 'ID_B50'
+  synonyms:
+  - 'Indonesia B50'
+  - 'B50 biodiesel mandate (Indonesia)'
+  definition: '인도네시아가 바이오디젤 혼합 의무를 B40에서 B50으로 올린 조치로 2026년 7월 시행(전환기 3개월)됨. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
+  interpretation_rules: '팜유 내수 증가·수출 감소 경로(CE-002)로만 연결한다. 대두유 가격 방향은 대체 수요 고리 검증 전까지 단정하지 않는다. 일반 혼합 수준 용어 TERM-072(B50)와 구분한다.'
+  impact_target: Industrial Demand
+  price_direction: CONTEXT
+  unit_range: '50%'
+  alert_criteria: '시행 연기·축소 또는 B60 상향 발표'
+  priority: A
+  ambiguity_risk: 중
+  relations: REGULATES
+  source_code: 'GAIN ID2026-0030 p.1 (data/raw/USDA/FAS/GAIN/Oilseeds/2026/08/26.08_Indonesia_Oilseeds and Products Update.pdf) · GAIN ID2026-0033 p.3 · GAIN ID2026-0048 p.3'
+  status: candidate
+  owner_agent: P1-06
+- term_id: TERM-253
+  canonical: 'Malaysia B15 Biodiesel Mandate'
+  canonical_ko: '말레이시아 B15 바이오디젤 의무'
+  class: BiofuelPolicy
+  category: 에너지·바이오연료
+  subcategory: 바이오연료 정책
+  abbr: 'MY_B15'
+  synonyms:
+  - 'Malaysia B15'
+  - 'B15 biodiesel mandate (Malaysia)'
+  definition: '말레이시아 반도 지역의 B15 바이오디젤 혼합 의무로 2026년 6월부터 단계 시행됨. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
+  interpretation_rules: '팜유 산업용 내수 증가 신호로 쓴다. MPOB는 수출 가용분에 큰 영향이 없다고 평가하므로(GAIN MY2026-0012 p.11) 수출 감소를 단정하지 않는다.'
+  impact_target: Industrial Demand
+  price_direction: CONTEXT
+  unit_range: '15%'
+  alert_criteria: '전면 시행·연기 발표'
+  priority: B
+  ambiguity_risk: 중
+  relations: REGULATES
+  source_code: 'GAIN MY2026-0013 p.4 (data/raw/USDA/FAS/GAIN/Oilseeds/2026/10/26.10_Malaysia_Oilseeds and Products Update.pdf) · GAIN MY2026-0012 p.6'
+  status: candidate
+  owner_agent: P1-06
+- term_id: TERM-256
+  canonical: 'Brazil ProBioQAV (Decree 13,094/2026)'
+  canonical_ko: '브라질 ProBioQAV(시행령 13,094/2026)'
+  class: BiofuelPolicy
+  category: 에너지·바이오연료
+  subcategory: 바이오연료 정책
+  abbr: 'ProBioQAV'
+  synonyms:
+  - 'Brazil SAF program'
+  - 'Decree 13,094/2026'
+  definition: '2026년 8월 12일 서명된 브라질 지속가능항공유(SAF) 프로그램 시행령임. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
+  interpretation_rules: '1단계 SAF 원료를 대두유·폐식용유로 한정한다는 서술(GAIN BR2026-0034 p.49)은 대두유 연료 수요 증가의 후보 경로로만 기록한다 — 물량·시점 미확정.'
+  impact_target: Industrial Demand
+  price_direction: CONTEXT
+  unit_range: '정책(물량 미정)'
+  alert_criteria: '항공사 감축 의무 개시·원료 규정 변경'
+  priority: B
+  ambiguity_risk: 상
+  relations: REGULATES
+  source_code: 'GAIN BR2026-0034 p.23 (data/raw/USDA/FAS/GAIN/Biofuels/2026/09/26.09_Brazil_Biofuels Annual.pdf)'
+  status: candidate
+  owner_agent: P1-06
 geopolitics_and_security:
 - term_id: TERM-073
   canonical: Geopolitical Risk Index
@@ -1863,6 +1929,113 @@ geopolitics_and_security:
   relations: MEASURED_BY
   source_code: GH-README,GH-P102,GH-P104
   status: active
+  owner_agent: P1-06
+- term_id: TERM-254
+  canonical: 'Argentina Decree 423/2026'
+  canonical_ko: '아르헨티나 시행령 423/2026'
+  class: Regulation
+  category: 외교·정책·규제
+  subcategory: 무역정책 수단
+  abbr: 'AR_D423'
+  synonyms:
+  - 'Decreto 423/2026'
+  definition: '2026년 6월 3일 아르헨티나 정부가 바이오디젤 수출세를 2%p 내려 21%로 정한 시행령임. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
+  interpretation_rules: '수출세 인하 방향의 사건이므로 CE-003(인상 → 상승)의 역방향 작동 신호로만 기록한다. 곡물·유지 수출세 단계 인하 일정은 관보 원문으로 확인한 뒤 반영한다.'
+  impact_target: Export Supply/Price
+  price_direction: CONTEXT
+  unit_range: '% (수출세율)'
+  alert_criteria: '추가 인하·환원 발표'
+  priority: A
+  ambiguity_risk: 중
+  relations: REGULATES
+  source_code: 'GAIN AR2026-0013 p.14 (data/raw/USDA/FAS/GAIN/Biofuels/2026/08/26.08_Argentina_Biofuels Annual.pdf)'
+  status: candidate
+  owner_agent: P1-06
+- term_id: TERM-255
+  canonical: 'EU–US Soybean Oil Zero-Duty TRQ (Regulation (EU) 2026/1455)'
+  canonical_ko: 'EU–미국 대두유 무관세 TRQ(규정 2026/1455)'
+  class: PolicyInstrument
+  category: 외교·정책·규제
+  subcategory: 무역정책 수단
+  abbr: 'EU_US_SBO_TRQ'
+  synonyms:
+  - 'Regulation (EU) 2026/1455 soybean oil quota'
+  definition: 'EU–미국 무역 합의 이행 규정(2026-07-01 발효)으로 미국산 대두유 400,000톤에 0% 관세 TRQ를 둠. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
+  interpretation_rules: '미국산 대두유의 EU향 수출 수요 신호로 쓴다. 한국향 미국 채널(CE-022)과의 경합은 관찰 대상으로만 두고 가격 방향은 단정하지 않는다.'
+  impact_target: Trade/Price
+  price_direction: CONTEXT
+  unit_range: 'MT (400,000)'
+  alert_criteria: '쿼터 소진율·연장 결정'
+  priority: B
+  ambiguity_risk: 중
+  relations: REGULATES
+  source_code: 'GAIN E42026-0084 p.22 (data/raw/USDA/FAS/GAIN/Oilseeds/2026/10/26.10_EU_Oilseeds and Products Update.pdf)'
+  status: candidate
+  owner_agent: P1-06
+- term_id: TERM-257
+  canonical: 'Indonesia Centralised Palm Oil Exports (PT Danantara Sumberdaya Indonesia)'
+  canonical_ko: '인도네시아 팜유 수출 일원화(DSI)'
+  class: PolicyInstrument
+  category: 외교·정책·규제
+  subcategory: 무역정책 수단
+  abbr: 'DSI'
+  synonyms:
+  - 'Danantara Sumberdaya Indonesia'
+  - 'DSI export verification'
+  definition: '국영 DSI를 팜유 등 주요 품목의 수출 검증·통관 중개 기관으로 지정한 제도로 2027년 1월 1일 시행 예정임. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
+  interpretation_rules: '팜유 수출 흐름 지연·물량 변동 위험의 관찰 지표로 쓴다. 가격 방향은 단정하지 않는다.'
+  impact_target: Trade/Logistics
+  price_direction: CONTEXT
+  unit_range: '제도(시행일)'
+  alert_criteria: '시행 연기·대상 품목 변경'
+  priority: B
+  ambiguity_risk: 상
+  relations: REGULATES
+  source_code: 'GAIN ID2026-0030 p.4 (data/raw/USDA/FAS/GAIN/Oilseeds/2026/08/26.08_Indonesia_Oilseeds and Products Update.pdf) · GAIN ID2026-0048 p.4 · GAIN ID2026-0033 p.16'
+  status: candidate
+  owner_agent: P1-06
+- term_id: TERM-258
+  canonical: 'Busan Agreement — China US-Soybean Purchase Commitment'
+  canonical_ko: '부산 합의 — 중국의 미국산 대두 구매 약정'
+  class: PolicyEvent
+  category: 외교·정책·규제
+  subcategory: 무역 합의
+  abbr: 'BUSAN_SOY'
+  synonyms:
+  - 'Busan agreement'
+  - 'China 25 MMT US soybean commitment'
+  definition: '부산에서 타결된 미·중 무역 합의에 따른 중국의 미국산 대두 연 25백만 톤 구매 약정임. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
+  interpretation_rules: 'CE-011(관세 에스컬레이션)의 완화 방향 신호로 기록한다. 국영 기업의 약정 이행 구매와 상업 구매(남미로 이동)를 구분한다.'
+  impact_target: Trade/Price
+  price_direction: CONTEXT
+  unit_range: 'MMT/년 (25)'
+  alert_criteria: '이행 실적·약정 변경 보도'
+  priority: B
+  ambiguity_risk: 중
+  relations: AFFECTS
+  source_code: 'GAIN CH2026-0113 p.13 (data/raw/USDA/FAS/GAIN/Oilseeds/2026/09/26.09_China_Oilseeds and Products Update.pdf)'
+  status: candidate
+  owner_agent: P1-06
+- term_id: TERM-259
+  canonical: 'Türkiye Sunflower Seed/Oil TRQ MY2026/27'
+  canonical_ko: '튀르키예 해바라기씨·조해바라기유 TRQ(MY2026/27)'
+  class: PolicyInstrument
+  category: 외교·정책·규제
+  subcategory: 무역정책 수단
+  abbr: 'TR_SUN_TRQ'
+  synonyms:
+  - 'Turkey sunflower tariff quota'
+  definition: '해바라기씨 1.25백만 톤 또는 조해바라기유 500,000톤 상당의 저관세 쿼터임. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
+  interpretation_rules: '흑해 교란(CE-014) 국면의 해바라기 조달 대응으로 기록하며, 대두유 대체 수요로 자동 연결하지 않는다. 보고서 안에서 쿼터 기간 표기가 본문과 표에서 다름 — 원문 확인 필요.'
+  impact_target: Trade/Price
+  price_direction: CONTEXT
+  unit_range: 'MT'
+  alert_criteria: '쿼터 개설·소진 발표'
+  priority: C
+  ambiguity_risk: 상
+  relations: REGULATES
+  source_code: 'GAIN TU2026-0022 p.3 (data/raw/USDA/FAS/GAIN/Oilseeds/2026/09/26.09_Turkiye_Oilseeds and Products Semi-Annual.pdf)'
+  status: candidate
   owner_agent: P1-06
 logistics_and_supply_chain:
 - term_id: TERM-085

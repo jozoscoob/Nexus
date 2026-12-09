@@ -1,0 +1,32 @@
+# Candidate registry. The daily collector does not load this file.
+assessed_on_kst: "2026-11-24"
+sources:
+  - source_id: transport_topics
+    title: Transport Topics
+    endpoint: https://www.ttnews.com/rss.xml
+    modes: [road, ocean_port, intermodal]
+    state: shortlisted
+    probe_http_status: 200
+    policy: https://www.ttnews.com/permissions-policies
+    robots: https://www.ttnews.com/robots.txt
+    pilot_fields: [title, canonical_url, published_at, publisher]
+  - source_id: hellenic_port_news
+    title: Hellenic Shipping News Worldwide
+    endpoint: https://www.hellenicshippingnews.com/category/shipping-news/port-news/feed/
+    modes: [ocean_port]
+    state: shortlisted_pacing_required
+    probe_http_status: 200
+    policy: https://www.hellenicshippingnews.com/rss-feeds/
+    robots: https://www.hellenicshippingnews.com/robots.txt
+    crawl_delay_seconds: 30
+    pilot_fields: [title, canonical_url, published_at, publisher]
+  - source_id: container_news
+    title: Container News
+    endpoint: https://container-news.com/feed/
+    modes: [ocean_port, intermodal]
+    state: reserve_pending_reuse_review
+    probe_http_status: 200
+    policy: https://container-news.com/terms-conditions
+    robots: https://container-news.com/robots.txt
+    pilot_fields: [title, canonical_url, published_at, publisher]
+

@@ -222,6 +222,28 @@ NOTE_BUDGET = 2400                                         # A-284: 한국어 �
 DESC_CHARS = 400                                           # A-284: 요약 저장 160→400자(승인자 지시 — 본문 근거 보존)
 _TAG_RE = re.compile(r"<[^>]+>")
 
+# S-VALID(Codex 2026-12-07): Perplexity 프록시가 연도(2025·2026)·순번(1·11·12)을 값으로 오추출하는
+# 사례 — 물리·정의 범위 밖 값은 결측으로 바꾸고 원값은 note에 남긴다(추정 보정 금지).
+VALUE_RANGES: dict[str, tuple[float, float]] = {
+    "BRAZIL_HARVEST_PROGRESS": (0.0, 100.0),   # 수확 진척률 %
+    "WASDE_CONSENSUS_SCORE": (-1.0, 1.0),      # src/semantic/metrics.yaml 정의 범위
+    "BCAA": (5.0, 1000.0),                     # 식물성유 탱커 운임 USD/MT — 보수적 범위(연도형·1.0 차단)
+}
+
+
+def validate_signal_value(indicator: str, value: object, note: str) -> tuple[object, str]:
+    """정의 범위 밖 값 → (NaN, '[범위 밖 원값 v → 결측] note'). 범위 미정의·비수치·결측은 그대로."""
+    bounds = VALUE_RANGES.get(indicator)
+    if bounds is None:
+        return value, note
+    try:
+        v = float(value)                                      # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return value, note
+    if pd.isna(v) or bounds[0] <= v <= bounds[1]:
+        return value, note
+    return float("nan"), f"[범위 밖 원값 {v:g} → 결측] {note}"
+
 # ── A-284(검증 4): 기사별 한국어 헤드라인 — 다이제스트 단계에서 1회 생성·캐시·커밋 ──────────
 # 모델: 승인자 지정 gpt-5.6-luna(추론 xhigh — 독해·번역 정확도 최우선). 실패·키 부재는 원제 폴백(비치명).
 # 비용 통제: 기사당 1회(hashlib 캐시 커밋) · 일 상한 KO_HEADLINE_DAILY_CAP(기본 60) · 배치 호출(지표당 1회).
@@ -386,7 +408,7 @@ def _local_today() -> pd.Timestamp:
 
 
 def _items_from_rss(content: bytes) -> list[dict]:
-    """RSS 2.0 <item> 및 Atom <entry> → 항목 dict {title, link, desc, date}. pubDate 부재·파싱 실패는 당일.
+    """RSS 2.0/Atom 파싱. 게시일을 확인할 수 없는 항목은 격리한다.
 
     A-269: 요약문(description/summary/content:encoded)을 보존해 브리프가 '핵심 내용'을 쓸 수 있게 한다.
     """
@@ -396,9 +418,9 @@ def _items_from_rss(content: bytes) -> list[dict]:
     root = ET.fromstring(content)
     items: list[dict] = []
 
-    def _date(txt: str | None) -> pd.Timestamp:
+    def _date(txt: str | None) -> pd.Timestamp | None:
         if not txt:
-            return _local_today()
+            return None
         try:
             # 원천 시각(대개 UTC)을 실행 시간대(Asia/Seoul)로 바꾼 뒤 날짜를 취함 — KST 00~09시 실행 시
             # 전날로 밀리던 결함(2026-11-25·26 06:00 실행 테스트 실패) 수정, 기후 커넥터 KST 결함과 같은 유형
@@ -408,28 +430,38 @@ def _items_from_rss(content: bytes) -> list[dict]:
             return pd.Timestamp(stamp.tz_convert(LOCAL_TZ).date())
         except Exception:
             try:
-                stamp = pd.Timestamp(txt)
-                if stamp.tzinfo is None:
-                    stamp = stamp.tz_localize(LOCAL_TZ)
-                return pd.Timestamp(stamp.tz_convert(LOCAL_TZ).date())
+                value = pd.Timestamp(txt)
+                if pd.isna(value):
+                    return None
+                if value.tzinfo is None:
+                    value = value.tz_localize(LOCAL_TZ)
+                return pd.Timestamp(value.tz_convert(LOCAL_TZ).date())
             except Exception:
-                return _local_today()
+                return None
 
     for it in root.findall(".//item"):                       # RSS 2.0
         desc = (it.findtext("description") or it.findtext("{http://purl.org/rss/1.0/modules/content/}encoded") or "")
         items.append({"title": (it.findtext("title") or "").strip(),
                       "link": (it.findtext("link") or "").strip(),
                       "desc": _clean_desc(desc),
+                      "release_time_original": it.findtext("pubDate"),
                       "date": _date(it.findtext("pubDate"))})
     ns = "{http://www.w3.org/2005/Atom}"
     for en in root.findall(f".//{ns}entry"):                # Atom
-        link_el = en.find(f"{ns}link")
+        link_el = next((el for el in en.findall(f"{ns}link")
+                        if el.get("rel", "alternate") == "alternate"
+                        and el.get("type", "text/html") == "text/html"), None)
         link = (link_el.get("href") if link_el is not None else "") or ""
         desc = en.findtext(f"{ns}summary") or en.findtext(f"{ns}content") or ""
         items.append({"title": (en.findtext(f"{ns}title") or "").strip(),
                       "link": link.strip(), "desc": _clean_desc(desc),
-                      "date": _date(en.findtext(f"{ns}updated") or en.findtext(f"{ns}published"))})
-    return items
+                      "release_time_original": en.findtext(f"{ns}published") or en.findtext(f"{ns}updated"),
+                      "updated_time_original": en.findtext(f"{ns}updated"),
+                      "date": _date(en.findtext(f"{ns}published") or en.findtext(f"{ns}updated"))})
+    for item in items:
+        if item["date"] is None:
+            print(f"[경고] RSS 게시일 미확인 항목 격리: {item['link']}")
+    return [item for item in items if item["date"] is not None]
 
 
 def _gdelt_get_json(params: dict) -> dict:
@@ -476,14 +508,17 @@ def _items_from_gdelt(spec: dict) -> list[dict]:
     for a in _gdelt_get_json(params).get("articles", []) or []:
         seen = str(a.get("seendate", "") or "")
         try:
+            if not seen:
+                print("[경고] GDELT 색인시각 없음 — 항목 격리")
+                continue
             d = pd.Timestamp(pd.to_datetime(seen, format="%Y%m%dT%H%M%SZ", utc=True)
-                             .tz_convert(LOCAL_TZ).date()) if seen \
-                else _local_today()
+                             .tz_convert(LOCAL_TZ).date())
         except (ValueError, TypeError):
-            d = _local_today()
+            print("[경고] GDELT 색인시각 파싱 실패 — 항목 격리")
+            continue
         items.append({"title": str(a.get("title", "") or "").strip(),
                       "link": str(a.get("url", "") or "").strip(),
-                      "desc": "", "date": d})
+                      "desc": "", "index_time_original": seen, "date": d})
     return items
 
 
@@ -537,11 +572,27 @@ def _fetch_specialist_media() -> list[dict]:
     대상이 아니므로 온톨로지 후보 큐에는 넣지 않는다 — 태그 매칭·시계열화는
     build_unstructured_timeseries 편입 시(30일+ 축적 후) 판단.
     """
-    try:
-        import httpx
-    except ImportError:
-        print("[경고] httpx 미설치 — 전문 매체 RSS 수집 건너뜀")
-        return []
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from src.pipeline.connectors.rss_transport import fetch_feeds
+
+    # 등록 피드만 일괄 수집한다. 원문 섹션은 RSS가 아니므로 따라가지 않는다.
+    endpoints = [entry for entries in RSS_SOURCES.values() for entry in entries
+                 if isinstance(entry, str) and _channel_of(entry) != "raw"]
+    fetched = fetch_feeds(endpoints)
+    import json
+    from dataclasses import asdict
+    manifest = Path("reports/pipeline/rss_collection_manifest.json")
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(json.dumps({
+        "engine": "scrapy",
+        "content_scope": "rss_excerpt",
+        "results": [{k: v for k, v in asdict(result).items() if k != "body"}
+                    for result in fetched.values()],
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    for url, result in fetched.items():
+        if result.status != "succeeded":
+            print(f"[경고] RSS 수집 {result.status}: {url} — {result.detail}")
 
     cutoff = _local_today() - pd.Timedelta(days=2)
     rows: list[dict] = []
@@ -555,11 +606,15 @@ def _fetch_specialist_media() -> list[dict]:
             try:
                 if ch == "gdelt":
                     items = _items_from_gdelt(entry["gdelt"])
+                elif ch == "raw":
+                    continue  # 본문은 별도 도메인 정책을 통과한 기사만 보강한다.
                 else:
-                    r = httpx.get(entry, timeout=30, follow_redirects=True,
-                                  headers={"User-Agent": "Mozilla/5.0 (Nexus data pipeline)"})
-                    r.raise_for_status()
-                    items = _items_from_rss(r.content)
+                    result = fetched[entry]
+                    if result.status != "succeeded":
+                        continue
+                    items = _items_from_rss(result.body)
+                    for item in items:
+                        item["retrieved_at"] = result.retrieved_at
             except Exception as e:   # 네트워크·파싱 어느 쪽이든 비치명
                 print(f"[경고] 매체 수집 실패({indicator}·{ch}): {type(e).__name__} — 다음 채널로")
                 continue
@@ -574,13 +629,8 @@ def _fetch_specialist_media() -> list[dict]:
             continue
         winners[indicator] = channel
         if os.environ.get("CRAWL_FULLTEXT") == "1":          # A-292: 게이트 통과 기사 본문 → 코퍼스(비치명)
-            try:
-                import sys
-                sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-                from src.pipeline.connectors import scrapling_connector as sc
-                sc.append_corpus(sc.enrich_items(kept, indicator))
-            except Exception as e:                            # noqa: BLE001
-                print(f"[경고] 본문 크롤링 단계 실패(비치명): {type(e).__name__}")
+            print("[경고] 본문 보강 중단: 기존 Scrapling은 비활성화했습니다. "
+                  "허용 정책 검증을 갖춘 Firecrawl/Scrapy 본문 경로는 별도 검증이 필요합니다.")
         label = _CHANNEL_LABELS.get(channel, channel)
         by_date: dict[str, list[str]] = {}
         kws_by_date: dict[str, set[str]] = {}
@@ -626,11 +676,14 @@ def main() -> int:
         if recent.empty:
             continue
         for _, r in recent.iterrows():
+            value, note = validate_signal_value(
+                str(r["indicator_code"]), r.get("value"),
+                str(r.get("note", "") or "")[:900])          # A-284: 산문 근거 보존(구 400)
             rows.append({
                 "indicator": str(r["indicator_code"]),
                 "date": str(pd.Timestamp(r["price_date"]).date()),
-                "value": r.get("value"),
-                "note": str(r.get("note", "") or "")[:900],   # A-284: 산문 근거 보존(구 400)
+                "value": value,
+                "note": note,
                 "source": str(r.get("source_name", "") or ""),
             })
 

@@ -30,6 +30,15 @@ _sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
 from src.pipeline.asof import attach_asof  # noqa: E402
 
 NASA_ROOT = Path("data/raw/NASA Power/Agroclimatology")
+# A2(2026-12-07): 변수별 단위 — POWER Agroclimatology(AG) 커뮤니티 표준. 업로드 xlsx 머리글에는 단위가 없음.
+# ALLSKY_SFC_PAR_TOT는 INFERENCE: 값이 같은 행 일사(MJ/m^2/day)의 약 0.46배라 같은 단위로 판단.
+PARAM_UNITS: dict[str, str] = {
+    "T2M": "°C", "T2M_MAX": "°C", "T2M_MIN": "°C",
+    "PRECTOTCORR": "mm/day", "RH2M": "%",
+    "ALLSKY_SFC_SW_DWN": "MJ/m^2/day", "ALLSKY_SFC_PAR_TOT": "MJ/m^2/day",
+    "GWETROOT": "0-1", "GWETTOP": "0-1",
+    "PS": "kPa", "PSC": "kPa",
+}
 RAW_ROOT  = Path("data/raw")
 OUT_PATH  = Path("data/raw/nasa_power_agroclimatology_historical.parquet")
 
@@ -115,6 +124,7 @@ def parse_nasa_file(path: Path) -> pd.DataFrame:
                     "parameter":      param,
                     "indicator_code": f"{param}_{_slug(region)}",
                     "value":          float(val),
+                    "unit":           PARAM_UNITS.get(param, ""),
                     "source_name":    "NASA_POWER_xlsx",
                     "ingested_at":    pd.Timestamp.now("UTC"),
                 })

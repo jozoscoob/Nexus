@@ -17,8 +17,8 @@ PY = sys.executable
 # 2026-11-19: Actions 정지(09-29~)로 Actions 전용이던 geointel·shipping 수집을 로컬로 이관 +
 #   portwatch(IMF 해협 통과 척수 — AISstream 해협 집계 대체) 신규. Perplexity 키 부재 시 각 커넥터가 건너뜀.
 CONNECTORS = ["economic", "climate", "gpr", "wasde", "production", "commodity", "customs", "cot",
-              "geointel", "shipping", "portwatch", "maritime_alerts", "acled"]
-MANUAL_PARSERS = ["ingest_te_xlsx", "ingest_wasde_xlsx", "ingest_psd_data", "ingest_gats_data",
+              "geointel", "shipping", "portwatch", "maritime_alerts", "acled", "agtransport"]
+MANUAL_PARSERS = ["ingest_te_xlsx", "normalize_te_units", "ingest_wasde_xlsx", "ingest_psd_data", "ingest_gats_data",
                   "ingest_ice_volumes", "ingest_nasa_power_xlsx", "ingest_customs_gw_uploads",
                   "ingest_fx_brl_usd_xlsx", "ingest_enso_oni_xlsx"]
 
@@ -53,13 +53,25 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
     # 승인자 수동 업로드 PDF(FAO AMIS·GAIN·WASDE)의 Codex 요약(2026-12-03) — 신규·변경분만, 검토 항목은 날짜 폴더로
     "codex_summarize": ([[PY, "scripts/codex_prepare.py", "summarize"], [PY, "scripts/codex_remote.py", "summarize"],
                          [PY, "scripts/codex_review_log.py", "summarize"]], False),
+    # USDA FAS GAIN 월간 수집(승인자 지시 2026-12-07) — Biofuels·Oilseeds 신규 보고서 수집→요약→판독→시계열,
+    # 이어서 Codex 요약 단계(신규 PDF만). 매월 첫 영업일 08:00 KST(n8n nexus_gain_monthly)
+    "gain_monthly": ([[PY, "scripts/fetch_gain_reports.py"], [PY, "scripts/gain_postprocess.py"],
+                      [PY, "scripts/ingest_gain_pdf.py", "--incremental"],
+                      [PY, "scripts/build_unstructured_timeseries.py"],
+                      [PY, "scripts/codex_prepare.py", "summarize"], [PY, "scripts/codex_remote.py", "summarize"],
+                      [PY, "scripts/codex_review_log.py", "summarize"]], False),
+    # 일별 시장 인텔리전스(승인자 지시 2026-12-07) — PC Codex 자동화를 서버로 이관, 매일 05:00 KST(n8n)
+    "codex_market": ([[PY, "scripts/codex_prepare.py", "market"], [PY, "scripts/codex_remote.py", "market"]], False),
+    # GDELT 원시 파일 병행 수집(섀도, 2026-12-08~21) — data/shadow 전용, 점수·경보 미사용
+    "gdelt_shadow": ([[PY, "scripts/gdelt_shadow.py"]], False),
     "codex_investigate": ([[PY, "scripts/codex_prepare.py", "investigate"],
                            [PY, "scripts/codex_remote.py", "investigate"]], False),
     # 메일 본문 생성(실행 요약·주간 요약) — n8n이 응답의 마지막 줄 JSON을 메일로 보냄
     "pipeline_summary": ([[PY, "scripts/pipeline_summary.py", "daily"]], False),
     # 보고서 Google Drive 저장(승인자 승인 2026-11-26) — 날짜별 폴더, 링크는 메일에. rclone 미설정이면 건너뜀(비치명)
     "drive_upload": ([[PY, "scripts/drive_upload.py"],
-                      [PY, "scripts/drive_upload.py", "--category", "Codex 검토"]], False),
+                      [PY, "scripts/drive_upload.py", "--category", "Codex 검토"],
+                      [PY, "scripts/drive_upload.py", "--vault"]], False),
     "weekly_summary": ([[PY, "scripts/pipeline_summary.py", "weekly"]], False),
     # TE 시세 xlsx 증분 갱신(TRADING_ECONOMICS_API_KEY) → 정형화 — Actions te_xlsx_update.yml 대체
     "te_update": ([[PY, "scripts/update_te_xlsx_from_api.py", "--mode", "snapshot"],
@@ -100,7 +112,8 @@ if ROLE == "verifier":
     JOBS = {"codex_verify_data": ([[PY, "scripts/codex_verifier.py", "data"]], False),
             "codex_verify_semantic": ([[PY, "scripts/codex_verifier.py", "semantic"]], False),
             "codex_verify_investigate": ([[PY, "scripts/codex_verifier.py", "investigate"]], False),
-            "codex_verify_summarize": ([[PY, "scripts/codex_verifier.py", "summarize"]], False)}
+            "codex_verify_summarize": ([[PY, "scripts/codex_verifier.py", "summarize"]], False),
+            "codex_verify_market": ([[PY, "scripts/codex_verifier.py", "market"]], False)}
 REPO = os.environ.get("NEXUS_REPO", "/repo")
 RUNNER_TOKEN = os.environ.get("VERIFIER_TOKEN" if ROLE == "verifier" else "RUNNER_TOKEN", "")
 LOG_DIR = Path(os.environ.get("JOB_LOG_DIR", str(Path(REPO) / "docker" / "logs")))
@@ -108,6 +121,21 @@ CHILD_ENV = {k: v for k, v in os.environ.items() if not (ROLE == "verifier" and 
 TAIL_CHARS = 4000
 ALERT_MAX_BYTES = 16384
 _lock = threading.Lock()
+SUMMARY_PREFIX = "__SUMMARY__"
+
+
+def _tail(out: str) -> str:
+    """출력 끝부분만 남기되 메일 요약 줄(__SUMMARY__)은 통째로 보존한다.
+
+    n8n은 tail에서 `__SUMMARY__`로 시작하는 줄을 찾아 메일을 만든다. 요약이 TAIL_CHARS보다
+    길면 앞부분(접두사 포함)이 잘려 '요약 생성 실패' 메일로 떨어졌다(2026-12-04·12-08).
+    """
+    lines = out.splitlines()
+    for i in range(len(lines) - 1, -1, -1):
+        if lines[i].startswith(SUMMARY_PREFIX):
+            rest = "\n".join(lines[:i] + lines[i + 1:])
+            return rest[-TAIL_CHARS:] + "\n" + lines[i]
+    return out[-TAIL_CHARS:]
 
 
 def run_job(name: str) -> tuple[int, dict]:
@@ -122,7 +150,7 @@ def run_job(name: str) -> tuple[int, dict]:
             log.write(f"$ {' '.join(argv)}\n{proc.stdout}{proc.stderr}\n")
             results.append({"step": " ".join(argv[1:]), "returncode": proc.returncode,
                             "seconds": round(time.time() - t0, 1),
-                            "tail": (proc.stdout + proc.stderr)[-TAIL_CHARS:]})
+                            "tail": _tail(proc.stdout + proc.stderr)})
             if proc.returncode != 0 and stop_on_fail:
                 break
     failed = [r["step"] for r in results if r["returncode"] != 0]

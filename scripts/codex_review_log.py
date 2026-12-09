@@ -41,23 +41,55 @@ def _assemble() -> None:
         (DAY_DIR / f"{kind}.md").write_text(f"# {title} — {TODAY}{how}\n\n{body or 'None today.'}\n", encoding="utf-8")
 
 
+def _semantic_lists(props: list[dict]) -> None:
+    """승인 대기 시맨틱 제안(오늘 + 이전 대기분)마다 읽을 수 있는 목록을 날짜 폴더에 둔다(Drive 미러 대상)."""
+    from codex_gate import semantic_list_name, write_semantic_list   # scripts/ 가 sys.path[0]
+    import yaml
+    qp = WORK / "queue" / "pending.json"
+    waiting = [x for x in (json.loads(qp.read_text(encoding="utf-8")) if qp.is_file() else [])
+               if x.get("kind") == "semantic" and x.get("status") == "승인 대기"]
+    for item in {x["id"]: x for x in [*waiting, *[p for p in props if p.get("kind") == "semantic"]]}.values():
+        src = WORK / "queue" / item["id"] / "proposals.yaml"
+        name = semantic_list_name(item["id"])
+        if (OPS / name).is_file():
+            shutil.copy2(OPS / name, DAY_DIR / name)
+        elif src.is_file():
+            write_semantic_list(yaml.safe_load(src.read_text(encoding="utf-8")) or {}, dict(item), DAY_DIR)
+        else:
+            print(f"[경고] {item['id']} 시맨틱 제안 원본 없음 — 목록 생략")
+
+
 def gate() -> None:
+    from codex_gate import ko_fill   # 이유·목적·즉시 적용 위험 보장(옛 기록에 빈 값이 있어도 채움)
     p = OPS / f"codex_proposals_{TODAY:%Y-%m-%d}.json"
     props = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else []
-    need, unclear, summ = [], [], []
+    for x in props:
+        ko_fill(x)
+    if props:
+        p.write_text(json.dumps(props, ensure_ascii=False, indent=1), encoding="utf-8")
+    DAY_DIR.mkdir(parents=True, exist_ok=True)
+    _semantic_lists(props)
+    need, unclear, summ, auto = [], [], [], []
     for x in props:
         sev = SEV.get(x.get("severity", ""), x.get("severity", ""))
-        line = f"- **{x['id']}** · {x.get('kind')} · {x.get('file', x.get('count', ''))} · {sev}: {str(x.get('problem', ''))[:300]}"
+        what = x.get("problem") or (f"사전·온톨로지 제안 {x.get('count', '')}건" if x.get("kind") == "semantic" else "")
+        line = f"- **{x['id']}** · {x.get('kind')} · {x.get('file', x.get('count', ''))} · {sev}: {str(what)[:300]}"
         summ.append(line + f" — gate: {x.get('gate')}")
-        if x.get("gate") == "통과" or x.get("kind") == "semantic":
-            need.append(line + (f"\n  Suggested fix: {str(x.get('fix', ''))[:300]}" if x.get("fix") else ""))
+        ko = (f"\n  이유: {x['reason_ko']}\n  목적: {x['purpose_ko']}\n  즉시 적용 위험: {x['risk_ko']}"
+              + (f"\n  목록: [{x['list_file']}]({x['list_file']})" if x.get("list_file") else ""))
+        if x.get("applied"):
+            auto.append(line + " — 자동 적용됨(설명용 열만, 백업 보관)")
+        elif x.get("gate") == "통과" or x.get("kind") == "semantic":
+            need.append(line + ko + (f"\n  Suggested fix: {str(x.get('fix', ''))[:300]}" if x.get("fix") else ""))
         elif x.get("gate") == "불통과":
             unclear.append(line + f"\n  Gate refused: {'; '.join(x.get('reasons', []))}")
         elif x.get("severity") in ("치명", "높음"):
             unclear.append(line + "\n  No corrected file — needs a code fix or more evidence.")
     _write_part("10_gate_needs_approval.md", "## Data check and dictionary proposals\n" + "\n".join(need) if need else "")
     _write_part("10_gate_unclear.md", "## Data check\n" + "\n".join(unclear) if unclear else "")
-    _write_part("10_gate_summary.md", f"## Data check ({len(props)} items)\n" + "\n".join(summ) if summ else "")
+    _write_part("10_gate_summary.md", (f"## Data check ({len(props)} items)\n" + "\n".join(summ)
+                                       + ("\n\n### 자동 적용 목록\n" + "\n".join(auto) if auto else ""))
+                if summ else "")
     src = OPS / f"codex_proposals_{TODAY:%Y-%m-%d}.md"
     if src.is_file():
         shutil.copy2(src, DAY_DIR / src.name)   # 제안 ID 원본 목록도 같은 폴더에

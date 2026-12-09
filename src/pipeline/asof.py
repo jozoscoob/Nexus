@@ -105,6 +105,20 @@ class ReleaseRule:
 # 이는 UTC 20:30 = ET 15:30으로 **직전 거래일 마감 이후**다. 즉 `date.today()`로 찍힌
 # price_date의 스냅샷은 그날 마감 뒤 정보를 포함한다.
 TARGET_MARKET_CLOSE_ET = "14:20"   # CBOT ZL 정규장 마감 — 위 판정의 기준선
+# 마감 14:20 ET = 18:20 UTC(서머타임)·19:20 UTC(표준시) — 이른 쪽을 보수 기준으로 사용
+AFTER_CLOSE_UTC = pd.Timedelta(hours=18, minutes=20)
+
+
+def available_trading_day(s: pd.Series) -> pd.Series:
+    """available_at 시각 → 그 값을 처음 쓸 수 있는 거래일(자정). 장 마감 뒤 시각은 다음 날로 보낸다.
+
+    수집 시각으로 캡된 행(A-242/A-254)은 21:13 UTC처럼 그날 마감 뒤에 찍히는데, 단순 내림이면
+    그날 거래일 입력이 되어 마감 후 정보가 섞인다(2026-12-08 Codex). 자정 시각은 그대로 둔다.
+    """
+    t = pd.to_datetime(s, errors="coerce", utc=True).dt.tz_convert(None)
+    late = ((t - t.dt.normalize()) > AFTER_CLOSE_UTC).astype("int64")
+    return t.dt.normalize() + pd.to_timedelta(late, unit="D")
+EIA_DAILY_LAG_DAYS = 8             # EIA 일별 현물(FRED DCOIL·DDFUEL·DHOIL·DGAS) 실측 최대 게시 지연(달력일)
 
 # ── 소스·지표별 발표 규칙 레지스트리 ─────────────────────────────────────────
 # 키는 indicator_code **접두사**(긴 것 우선 매칭) 또는 source_name.
@@ -154,6 +168,11 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
                              note="해사 보안 경보 보도 건수(UKMTO·JMIC·MARAD·NGA) — 수집이 장 마감 이후라 GDELT와 같은 사유로 1일 지연"),
     "BCAA":      ReleaseRule("immediate"),
     "CPO":       ReleaseRule("immediate"),
+    # 2026-12-07: commodity_connector의 PPOILUSDM(IMF 월간) 대리 계열 — price_date=대상월 초라
+    #   "CPO" 즉시 규칙이면 10월 값이 10/1에 '가용'(실제 게시 11/30). PPOILUSDM과 같은 월간 규칙.
+    #   긴 접두사 우선이므로 CPO_MYR_MT·CPO_USD_MT 등 일별 CPO는 "CPO" 규칙 그대로.
+    "CPO_GLOBAL_USD_MT_PROXY": ReleaseRule("monthly_on_day", day=28, lag_days=30,
+                                           note="IMF 팜유 월간(FRED PPOILUSDM) — PPOILUSDM 규칙과 동일"),
     "VIXCLS":    ReleaseRule("immediate", lag_days=1,
                              note="**마감 이후 확정**: VIX 산출 종료 16:15 ET > ZL 마감 14:20 ET. "
                                   "같은 날짜로 join하면 장중 누수 → 1일 지연 필수(M-012 ③)"),
@@ -177,13 +196,26 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
     "CPI_KOREA": ReleaseRule("monthly_on_day", day=10, revises=True,
                              note="통계청 소비자물가동향 — 익월 초 08:00 KST 발표 + KOSIS DB "
                                   "반영 1~2영업일 → 익월 10일. 5년 주기 기준연도 개편 시 소급 재계산"),
-    "PPOILUSDM": ReleaseRule("monthly_on_day", day=15,
-                             note="World Bank Pink Sheet 계열 — 익월 중순"),
+    # 2026-12-08 Codex: ALFRED 실측 게시일이 우선이고, 이 규칙은 실측이 없는 행(첫 vintage 이전 보충·ALFRED
+    #   무응답 폴백)에만 쓰인다. IMF 월간 실측 지연은 월말 뒤 최대 52일(8월값 10/22 게시) — 익월 15일 추정은
+    #   최대 5주 이르게 가용 처리하므로 보수적으로 익월 28일+30일(월말 뒤 약 58일)로 둔다.
+    "PPOILUSDM": ReleaseRule("monthly_on_day", day=28, lag_days=30,
+                             note="IMF 팜유 월간 — ALFRED 실측 우선, 미측정 행은 월말 뒤 약 58일(실측 최대 52일)"),
     "PSOILUSDM": ReleaseRule("monthly_on_day", day=15, note="IMF 대두유 — PPOILUSDM과 같은 주기"),
     "PROILUSDM": ReleaseRule("monthly_on_day", day=15, note="IMF 유채유 — PPOILUSDM과 같은 주기"),
     "PSUNOUSDM": ReleaseRule("monthly_on_day", day=15, note="IMF 해바라기유 — PPOILUSDM과 같은 주기"),
-    "DCOIL":     ReleaseRule("immediate", lag_days=1,
-                             note="FRED Brent·WTI 현물 — 14:30 ET 확정으로 ZL 마감(14:20) 이후라 1일 지연(M-013)"),
+    # 2026-12-07: EIA 일별 현물(FRED 경유)은 주 단위로 게시된다. ALFRED 최초 게시일 실측(2026-08~12,
+    #   84건): 관측일→게시 중앙값 5·p90 7·최대 8 **달력일**(te_to_fred_impact_2026_12_07 §0-4).
+    #   구 lag 1일은 게시 전 값을 쓰는 누수. 달력일 규칙이므로 최대치 8일(≈6영업일)로 덮는다.
+    #   장중 확정 시각(14:30 ET > ZL 14:20, M-013)도 이 지연 안에 포함된다.
+    "DCOIL":     ReleaseRule("lag_days", lag_days=EIA_DAILY_LAG_DAYS,
+                             note="FRED Brent·WTI 현물(EIA) — 주 단위 게시, 실측 최대 8달력일"),
+    "DDFUEL":    ReleaseRule("lag_days", lag_days=EIA_DAILY_LAG_DAYS,
+                             note="FRED 뉴욕항 초저유황 디젤(EIA) — DCOIL과 같은 게시 주기"),
+    "DHOIL":     ReleaseRule("lag_days", lag_days=EIA_DAILY_LAG_DAYS,
+                             note="FRED 뉴욕항 2호 난방유(EIA) — DCOIL과 같은 게시 주기"),
+    "DGAS":      ReleaseRule("lag_days", lag_days=EIA_DAILY_LAG_DAYS,
+                             note="FRED 뉴욕항 휘발유(EIA) — DCOIL과 같은 게시 주기"),
 
     # ── 에너지 ─────────────────────────────────────────────────────────────
     "BRENT":     ReleaseRule("immediate", lag_days=1, note="EIA 일별 현물 — 익영업일 반영"),
@@ -202,6 +234,15 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
                              note="FAS ESR 주간 수출판매 — 대상주 다음 목요일 08:30 ET"),
     "FAOSTAT_":  ReleaseRule("annual_on", month=7, day=1, revises=True,
                              note="FAOSTAT 연간 — 이듬해 중반 공개. 보수적 추정"),
+    # 2026-12-07 ERS 생산비·농가재무(usda_ers_costs.py). 연간 자료, 개정 있음(vintage 미제공)
+    "ARMS_":     ReleaseRule("annual_on", month=12, day=20, revises=True,
+                             note="ERS ARMS — 대상연도 익년 12월 10~18일 DB 갱신(2019~2024 실적). "
+                                  "보수적으로 12/20"),
+    "ERS_CCR_":  ReleaseRule("annual_on", month=11, day=15, revises=True,
+                             note="ERS Commodity Costs and Returns — 익년 가을 갱신(2025분 2026-11-10). "
+                                  "보수적으로 11/15"),
+    "ERS_COPF_": ReleaseRule("immediate", revises=True,
+                             note="ERS 생산비 전망 — 커넥터가 수집 시점을 release_time으로 명시"),
 
     # ── 무역통계 ───────────────────────────────────────────────────────────
     "CUSTOMS_":  ReleaseRule("monthly_on_day", day=15, revises=True,
@@ -239,6 +280,10 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
     # ── 지정학 ─────────────────────────────────────────────────────────────
     "GPR":       ReleaseRule("monthly_on_day", day=5, revises=True,
                              note="Caldara & Iacoviello 월간 지수 — 익월 초 갱신"),
+    # 일별 GPR(data_gpr_daily_recent.xls) — 매일 전일분까지 갱신(12-08 확인: 12-07분 게시). 'GPR' 접두사의
+    # 월간 규칙(익월 5일)을 받으면 일별 값이 한 달 넘게 묶이므로 별도 규칙(2026-12-08)
+    "GPR_DAILY": ReleaseRule("immediate", lag_days=1,
+                             note="일별 지수 — 다음 날 게시"),
     "GDELT_":    ReleaseRule("immediate", lag_days=1,
                              note="15분 단위 갱신이나 수집이 KST 05:30(=ET 15:30, 마감 후)이라 "
                                   "당일 스냅샷에 마감 뒤 정보가 섞인다 → 1일 지연"),
@@ -260,6 +305,32 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
     "ICE_":      ReleaseRule("monthly_on_day", day=5,
                              note="ICE 월별 거래량 리포트 — 익월 초"),
 }
+
+# ── USDA AgTransport(저장 전용 — agtransport_connector.py, 2026-12-07) ─────────────────────
+# 독립 블록: 위 레지스트리 항목을 건드리지 않고 덧붙인다(병합 용이).
+# 실측(2026-12-07, Socrata rowsUpdatedAt·:created_at): 데이터셋은 **통째 교체**되어 행별 최초 게시일이
+# 남지 않는다. 확인된 갱신 1회(2026-12-03 17:30 UTC, 수요일)에 일별은 12-01(월)까지, 주별 basis는
+# 11-27(금) 주까지, 월별 운임은 11월분까지 들어 있었다. 분기 운임은 11-30 갱신에 2026Q2까지이고
+# 2026Q3(9-30 종료)은 68일 지난 12-07에도 없다. 갱신 주기(주 1회 수요일)는 관측 1회에 근거한 INFERENCE.
+AGT_DAILY_LAG_DAYS = 9          # 화요일 관측 → 다음 주 수요일 오후 갱신(≈8.7일)까지 덮음. 요청 하한 6일보다 보수
+AGT_WEEKLY_LAG_DAYS = 8         # 금요일 주 → 수요일 갱신 실측 5.7일 + 여유. 요청 하한 7일보다 보수
+AGT_QUARTERLY_LAG_DAYS = 160    # price_date=달력 분기 말일 기준. 45일은 누수(2026Q3이 +68일에도 미게시),
+                                # 2026Q2는 분기 말 +153일인 11-30 갱신에서 처음 확인 → 160일로 덮음
+RELEASE_RULES.update({
+    "AGT_VESSEL_":    ReleaseRule("monthly_on_day", day=15,
+                                  note="AgTransport 곡물 해상운임(월, 기간-기준) — 익월 15일 가정(INFERENCE·보수). "
+                                       "실측 1회: 11월분이 12-03 갱신에 포함"),
+    "AGT_BUNKER_":    ReleaseRule("lag_days", lag_days=AGT_DAILY_LAG_DAYS,
+                                  note="AgTransport 벙커유 일별 — 주 1회 갱신 추정, 최악 지연 9일"),
+    "AGT_BRENT":      ReleaseRule("lag_days", lag_days=AGT_DAILY_LAG_DAYS,
+                                  note="AgTransport Brent(EIA 재게시) — EIA 주 단위 게시 + AgTransport 갱신, 9일"),
+    "AGT_SOY_OCEAN_": ReleaseRule("lag_days", lag_days=AGT_QUARTERLY_LAG_DAYS,
+                                  note="AgTransport 브라질 대두 해상운임(분기) — 분기 말 + 160일(실측 근거 위 주석)"),
+    "AGT_BASIS_":     ReleaseRule("lag_days", lag_days=AGT_WEEKLY_LAG_DAYS,
+                                  note="AgTransport 대두 basis(주 종료 금요일 기준) — 8일"),
+    "AGT_BID_":       ReleaseRule("lag_days", lag_days=AGT_WEEKLY_LAG_DAYS,
+                                  note="AgTransport 대두 현물 호가(basis와 같은 주기) — 8일"),
+})
 
 # 원천이 발표일을 직접 제공하는 소스(그 필드를 우선 사용)
 EXPLICIT_RELEASE_SOURCES: set[str] = {"USDA_WASDE_XLSX", "USDA_FAS_GAIN_PDF", "FAO_AMIS_PDF"}

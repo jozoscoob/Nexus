@@ -178,7 +178,11 @@ DATA_PROMPT = (
     "Checks: (a) every dataset keeps the as-of fields (use asof_fields_present, not the truncated columns list) and has "
     "zero available_at<event_time and zero future available_at; (b) duplicate keys (dup_key_columns) and null rates look "
     "sane — layers with mart_excluded=true are not model inputs, so treat their duplicates as reference only;(c) date coverage per source is fresh for its "
-    "release cycle; (d) the code would not silently report a failed source as success. Report a Korean markdown table: "
+    "release cycle; (d) the code would not silently report a failed source as success. "
+    "Known traits (archive cutoffs, shutdown-month gaps, GATS value = top-10 country sum) are documented in "
+    "config/codex_known_source_traits.yaml and are not defects. Intended asof.py rules, not defects: the intraday "
+    "1-day lag (lag_days=1 → available_at next day 00:00 UTC) and the ingested_at cap on estimated available_at. "
+    "Report a Korean markdown table: "
     "파일 | 심각도(치명/높음/참고) | 내용 | 근거(통계 키·코드 줄). Do not modify any file.\n\nSummary JSON:\n{summary}\n\nCode:\n{code}\n"
 )
 SEMANTIC_INPUTS = ["data/processed/unstructured_daily_signals.csv", "reports/market/daily_unstructured_digest_*.md",
@@ -197,6 +201,9 @@ SEMANTIC_PROMPT = (
 SUMMARY_ASOF_FIELDS = ("event_time", "period_end", "release_time", "available_at", "source_vintage")
 IDENTITY_AXES = ("region_code", "country_code", "hs_code", "lead_days", "valid_date")
 MART_EXCLUDED = ("climate_forecast",)   # build_feature_mart.EXCLUDE_PREFIXES와 동일 — 마트 미투입 층
+# A4(Codex 2026-12-07): indicator_code가 없는 넓은 형식 파일의 중복 키 — 정의 근거는
+# config/codex_known_source_traits.yaml wide_file_dup_keys. 존재하는 열만 키로 씀.
+WIDE_DUP_KEYS = {"customs_import": ("price_date", "hsCode", "hsCd", "country_code", "source_name")}
 
 
 def _data_summary() -> dict:
@@ -233,6 +240,10 @@ def _data_summary() -> dict:
             key = ["indicator_code", "event_time"] + [c for c in IDENTITY_AXES if c in cols]
             item["dup_key_columns"] = key
             item["dup_keys"] = int(df.duplicated(key).sum())
+        elif fam in WIDE_DUP_KEYS:
+            key = [c for c in WIDE_DUP_KEYS[fam] if c in cols]
+            item["dup_key_columns"] = key
+            item["dup_keys"] = int(df.duplicated(key).sum()) if key else None
         if {"available_at", "event_time"} <= set(df.columns):
             av = pd.to_datetime(df["available_at"], errors="coerce", utc=True).dt.tz_localize(None)
             ev = pd.to_datetime(df["event_time"], errors="coerce", utc=True).dt.tz_localize(None)

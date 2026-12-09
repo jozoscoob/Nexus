@@ -1,13 +1,14 @@
 """
 WASDE / USDA 작황 데이터 커넥터 — WBS 1.1.4
-수집 대상: WASDE 대두 수급 (USDA FAS OpenData PSD API) · USDA ARMS 생산비용
+수집 대상: WASDE 대두 수급 (USDA FAS OpenData PSD API)
+  ARMS·ERS 생산비는 usda_ers_costs.py 담당(주간 가드 — 2026-12-07 이관)
 API 변경 (2025):
   구: https://apps.fas.usda.gov/psdonline/api/psd/exporting  → 404 (폐기)
   신: https://apps.fas.usda.gov/OpenData/api/psd/commodity/{code}/country/all/year/{year}
   인증 방식: 쿼리 파라미터(apiKey) → 요청 헤더(API_KEY)
 API 키:
   USDA_FAS_API_KEY  — FAS OpenData 포털(apps.fas.usda.gov/opendatawebV2)에서 발급
-  USDA_ARM_API_KEY  — USDA ARMS 생산비용 데이터 (data.ers.usda.gov)
+  USDA_ARM_API_KEY  — usda_ers_costs.py가 사용(api.ers.usda.gov ARMS API)
 실행 환경: 로컬 Docker(n8n → runner 컨테이너) 또는 GitHub Actions
 """
 
@@ -28,14 +29,12 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
-from src.pipeline.http_limits import CircuitOpen, limited_get  # noqa: E402
+from src.pipeline.run_status import record, report_sources, track  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 # USDA FAS OpenData PSD API (2025 신규 엔드포인트)
 FAS_OPENDATA_BASE = "https://apps.fas.usda.gov/OpenData/api/psd"
 SBO_COMMODITY_CODE = "2222000"  # Soybean Oil (USDA commodity code)
-# USDA ARMS (Agricultural Resource Management Survey)
-ARMS_BASE = "https://data.ers.usda.gov/api/Data"
 
 
 # A-141(a): 전 연도 403의 유력 원인 = 인증 헤더 이름 불일치 (ESR 전례 A-019: X-Api-Key).
@@ -84,34 +83,6 @@ def _fetch_fas(url: str, api_key: str = "", max_retries: int = 2) -> list | dict
                 time.sleep(delay)
                 delay *= 2
     raise RuntimeError(f"[오류] USDA FAS API 호출 실패 (인증 3방식 모두): {last_error}")
-
-
-def _fetch_arms(params: dict, api_key: str = "", max_retries: int = 4) -> list | dict:
-    """USDA ERS ARMS API — 쿼리 파라미터 인증."""
-    if api_key:
-        params = {**params, "api_key": api_key}
-    delay = 2
-    for attempt in range(max_retries):
-        try:
-            # A-246: api.ers 302 리다이렉트를 따라가지 않으면 리다이렉트 본문을 JSON으로
-            #        해석하다 예외 → 상위에서 '수집 실패'로 삼켜져 조용히 0건이 됐다.
-            r = limited_get(ARMS_BASE, params=params, label="USDA ARMS", follow_redirects=True)
-            # A-080: ARMS 404 = 리포트/카테고리 조합 미존재(서비스 정상) → 치명 오류 아님.
-            #        생산비용은 분석 보조 지표이므로 경고 후 빈 결과 반환.
-            if r.status_code == 404:
-                print(f"[경고] USDA ARMS 404 — 해당 리포트 조합 미제공(건너뜀): {params.get('year')}")
-                return []
-            r.raise_for_status()
-            return r.json()
-        except CircuitOpen as e:          # 연속 실패 — 오늘은 건너뜀(연간 지표라 영향 작음)
-            print(e)
-            return []
-        except (httpx.HTTPStatusError, httpx.RequestError) as e:
-            if attempt == max_retries - 1:
-                raise RuntimeError(f"[오류] USDA ARMS API 호출 실패: {e}") from e
-            time.sleep(delay)
-            delay *= 2
-    return []
 
 
 def fetch_wasde_soybean_oil(marketing_year: int | None = None) -> pd.DataFrame:
@@ -324,53 +295,7 @@ def fetch_psd_bulk_csv(start_year: int = 2010) -> pd.DataFrame:
     return df
 
 
-def fetch_usda_arms_soybean_costs(year: int | None = None) -> pd.DataFrame:
-    """USDA ARMS (Agricultural Resource Management Survey) — 대두 생산비용 수집.
-    API: https://data.ers.usda.gov/api/Data
-    USDA_ARM_API_KEY 미등록 시 공개 요청 (일부 데이터 제한 있음).
-    """
-    api_key = os.environ.get("USDA_ARM_API_KEY", "")
-    target_year = year or date.today().year - 1  # ARMS는 전년도까지 공개
-    params = {
-        "year":      target_year,
-        "report":    "ARMS",
-        "farmtype":  "All Farms",
-        "category":  "Soybeans",
-        "item":      "Variable costs",
-        "state":     "US",
-    }
-    try:
-        data = _fetch_arms(params, api_key=api_key)
-    except Exception as e:
-        print(f"[경고] USDA ARMS 수집 실패 ({target_year}년): {e}")
-        return pd.DataFrame()
-
-    if not data:
-        print(f"[경고] USDA ARMS: {target_year}년 대두 생산비용 데이터 없음")
-        return pd.DataFrame()
-
-    rows = []
-    items = data if isinstance(data, list) else data.get("data", [])
-    for item in items:
-        val = item.get("value") or item.get("Value")
-        rows.append({
-            "price_date":     f"{target_year}-01-01",
-            "source_name":    "USDA_ARMS",
-            "indicator_code": f"SOYBEAN_VARIABLE_COST_{item.get('state', 'US')}",
-            "country":        "US",
-            "value":          val,
-            "unit":           item.get("unit", "USD/acre"),
-        })
-
-    if not rows:
-        return pd.DataFrame()
-    df = pd.DataFrame(rows)
-    df["price_date"] = pd.to_datetime(df["price_date"])
-    df["value"]      = pd.to_numeric(df["value"], errors="coerce")
-    df["ingested_at"] = pd.Timestamp.utcnow()
-    return df.dropna(subset=["value"])
-
-
+@report_sources("wasde")
 def run() -> None:
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     today = date.today().strftime("%Y%m%d")
@@ -389,22 +314,27 @@ def run() -> None:
     #        업로드 parquet(wasde_historical·psd_historical)이 커버한다(A-216 관세청과 동일 원리).
     if not backfill_mode:
         start_year = date.today().year
-    psd_df = fetch_wasde_multi_year(start_year=start_year)
+    psd_df = track("USDA PSD API", fetch_wasde_multi_year(start_year=start_year))
     if psd_df.empty:
         # A-141(b): API 전 연도 실패(403/500) → 키 불필요 공개 벌크 CSV로 폴백
         print("[정보] PSD API 전 연도 실패 — 벌크 CSV 폴백으로 전환")
-        psd_df = fetch_psd_bulk_csv(start_year=start_year)
+        psd_df = track("PSD 벌크 CSV", fetch_psd_bulk_csv(start_year=start_year))
     if not psd_df.empty:
         frames.append(psd_df)
 
-    arms_df = fetch_usda_arms_soybean_costs()
-    if not arms_df.empty:
-        frames.append(arms_df)
+    # 2026-12-07: ARMS·ERS 생산비는 별도 파일(usda_ers_costs_*.parquet)·주간 가드로 이관.
+    #   구 엔드포인트(data.ers.usda.gov/api/Data)는 폐기 — 매 실행 ConnectTimeout 대기였다.
+    try:
+        from src.pipeline.connectors import usda_ers_costs
+        usda_ers_costs.run()
+    except Exception as e:                       # 보조 지표 — WASDE 저장을 막지 않음
+        print(f"[경고] USDA ERS 생산비 수집 건너뜀: {type(e).__name__}")
+        record("USDA ERS 생산비", error=type(e).__name__)
 
     if not frames:
         # A-182: 0건을 조용히 success로 넘기면 crop_data 부재가 C-08 게이트에서야
         # 발각되는 '녹색 실패'가 됨(런 32068230640 실증 — 1시간 29분 돌고 산출 0건).
-        # 원인 경고(PSD·ARMS 등)는 위 로그에 이미 노출됨 — 잡을 red로 표면화한다.
+        # 원인 경고(PSD 등)는 위 로그에 이미 노출됨 — 잡을 red로 표면화한다.
         raise SystemExit("[오류] WASDE: 수집된 데이터 0건 — 전 소스 실패. "
                          "위 경고 로그에서 소스별 원인을 확인하세요.")
 
@@ -413,7 +343,7 @@ def run() -> None:
     # D-023: 저장 직전 as-of 5필드 부여 — 규칙은 src/pipeline/asof.py 단일 관리
     combined = attach_asof(combined, source="WASDE_")
     combined.to_parquet(out, index=False)
-    print(f"[완료] WASDE+ARMS 작황 데이터 {len(combined)}건 저장 → {out}")
+    print(f"[완료] WASDE 작황 데이터 {len(combined)}건 저장 → {out}")
 
 
 if __name__ == "__main__":

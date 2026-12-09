@@ -28,6 +28,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof, drop_future_observations  # noqa: E402
+from src.pipeline.run_status import record, report_sources, track  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 PERPLEXITY_MODEL = "sonar-pro"  # MEMORY L-006/L-007: 상수 사용, 하드코딩 금지
@@ -378,6 +379,7 @@ def fetch_bdi_te_xlsx(recent_days: int = TE_XLSX_RECENT_DAYS) -> pd.DataFrame:
     return df.sort_values("price_date").reset_index(drop=True)
 
 
+@report_sources("shipping")
 def run() -> None:
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     today = date.today().strftime("%Y%m%d")
@@ -391,26 +393,27 @@ def run() -> None:
     else:
         # BCAA: 식물성유지 탱커 운임 (Perplexity 프록시 — TE 미제공)
         try:
-            bcaa = fetch_bcaa()
+            bcaa = track("Perplexity BCAA", fetch_bcaa())
             if not bcaa.empty:
                 frames.append(bcaa)
         except EnvironmentError:
             print("[경고] PERPLEXITY_API_KEY 미등록 — BCAA 수집 건너뜀")
+            record("Perplexity BCAA", error="PERPLEXITY_API_KEY 미등록")
 
     # BDI: 구조적 단절 모니터링 (Trading Economics REST API → stooq → TE xlsx 사본 3단 폴백, A-263)
     hist_start = f"{os.environ.get('HISTORICAL_START_YEAR', '2017')}-01-01"
-    bdi = fetch_bdi_te(start_date=hist_start)
+    bdi = track("TE BDI", fetch_bdi_te(start_date=hist_start), optional=True)
     if not bdi.empty:
         frames.append(bdi)
     else:
         print(f"[정보] TE BDI 미수집 — stooq 폴백 시도 ({hist_start}~)")
-        bdi_stooq = fetch_bdi_stooq(start_date=hist_start)
+        bdi_stooq = track("stooq BDI", fetch_bdi_stooq(start_date=hist_start))
         if not bdi_stooq.empty:
             frames.append(bdi_stooq)
         else:
             # A-263: 3순위 — 저장소 TE xlsx 스냅샷 사본(최근 120일). BDI 일별 계열 무결성 보장.
             print("[정보] stooq BDI 미수집 — TE xlsx 스냅샷 사본 폴백 시도")
-            bdi_xlsx = fetch_bdi_te_xlsx()
+            bdi_xlsx = track("TE xlsx BDI 사본", fetch_bdi_te_xlsx())
             if not bdi_xlsx.empty:
                 frames.append(bdi_xlsx)
 

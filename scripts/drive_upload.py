@@ -28,6 +28,7 @@ PIPE = ROOT / "reports" / "pipeline"
 REMOTE = os.environ.get("NEXUS_DRIVE_REMOTE", "nexusdrive")
 CATEGORY = os.environ.get("NEXUS_DRIVE_CATEGORY", "G1")
 REVIEW_CATEGORY = "Codex 검토"   # 승인자 지시(2026-12-03) — 승인 필요·불명확 항목 날짜 폴더 사본
+DOCS_CATEGORY = "운영 문서"      # 승인자 지시(2026-12-07) — 그날 작성한 운영 문서를 Drive로 전달
 DRY_RUN = os.environ.get("NEXUS_DRIVE_DRY_RUN") == "1"
 KST = ZoneInfo(os.environ.get("TZ", "Asia/Seoul"))
 G1_PATTERNS = ("g1_variable_importance_*_ko.html", "g1_variable_importance_*_en.html",
@@ -64,6 +65,9 @@ def _collect(day: str, extra: list[Path]) -> list[tuple[Path, str]]:
         y, m, d = day.split("-")
         rdir = ROOT / "reports" / "codex_review" / y / m / d
         return [(p, p.name) for p in sorted(rdir.glob("*.md"))] if rdir.is_dir() else []
+    if CATEGORY == DOCS_CATEGORY:   # docs/operations/*_YYYY_MM_DD.md — 그날 작성한 운영 문서 사본
+        y, m, d = day.split("-")
+        return [(p, p.name) for p in sorted((ROOT / "docs" / "operations").glob(f"*_{y}_{m}_{d}.md"))]
     """(원본 경로, Drive 파일명) — G1 원본은 이름 그대로, 날짜 없는 파일은 날짜를 붙여 보존."""
     out: list[tuple[Path, str]] = []
     for base in [PIPE, *extra]:
@@ -73,6 +77,9 @@ def _collect(day: str, extra: list[Path]) -> list[tuple[Path, str]]:
         p = OPS / name.format(d=day)
         if p.is_file():
             out.append((p, p.name))
+    market = ROOT / "reports" / "market" / f"{day}_soybean_oil_web_intelligence.md"   # 서버 Codex 시장 보고서
+    if market.is_file():
+        out.append((market, market.name))
     summ = OPS / f"daily_summary_{day}.json"
     if summ.is_file():
         out.append((summ, f"run_summary_{day}.json"))
@@ -99,6 +106,43 @@ def _folder_url(parent: str, day: str) -> str | None:
     return None
 
 
+def _file_urls(path: str) -> dict[str, str]:
+    r = _rclone("lsjson", f"{REMOTE}:{path}", "--files-only")
+    try:
+        return {i["Name"]: f"https://drive.google.com/file/d/{i['ID']}/view"
+                for i in json.loads(r.stdout or "[]") if i.get("ID")}
+    except json.JSONDecodeError:
+        return {}
+
+
+def _relink_review(files: list[tuple[Path, str]], remote_dir: str) -> dict[str, str]:
+    """Codex 검토 md의 상대 링크 `](파일명)`을 Drive 보기 주소로 바꿔 다시 올린다(시맨틱 제안 목록 등).
+
+    로컬 원본은 상대 링크 그대로 둔다(저장소에서도 읽힘). 주소를 못 얻으면 상대 링크 사본이 남는다(비치명).
+    """
+    urls = _file_urls(remote_dir)
+    if not urls:
+        print("[경고] Drive 파일 주소 확인 실패 — 검토 문서 링크는 파일명으로 남음")
+        return {}
+    with tempfile.TemporaryDirectory() as tmp:
+        changed = 0
+        for src, name in files:
+            if not name.endswith(".md"):
+                continue
+            text = src.read_text(encoding="utf-8")
+            new = text
+            for fn, u in urls.items():
+                new = new.replace(f"]({fn})", f"]({u})")
+            if new != text:
+                (Path(tmp) / name).write_text(new, encoding="utf-8")
+                changed += 1
+        if changed:
+            r = _rclone("copy", tmp, f"{REMOTE}:{remote_dir}", "--no-traverse")
+            if r.returncode:
+                print(f"[경고] 링크 갱신본 업로드 실패: {r.stderr.strip()[-300:]}")
+    return urls
+
+
 def upload(day: str, extra: list[Path]) -> int:
     files = _collect(day, extra)
     if not files:
@@ -116,11 +160,41 @@ def upload(day: str, extra: list[Path]) -> int:
         print(f"[오류] Drive 업로드 실패({day}): {r.stderr.strip()[-400:]}")
         return 1
     url = _folder_url(parent, folder)
+    file_urls = _relink_review(files, f"{parent}/{folder}") if CATEGORY == REVIEW_CATEGORY else {}
     OPS.mkdir(parents=True, exist_ok=True)
-    (OPS / (f"drive_links_{day}.json" if CATEGORY == "G1" else f"drive_links_review_{day}.json")).write_text(json.dumps(
-        {"date": day, "folder_url": url, "files": [n for _, n in files]}, ensure_ascii=False, indent=1),
-        encoding="utf-8")
+    link_name = {"G1": f"drive_links_{day}.json", DOCS_CATEGORY: f"drive_links_docs_{day}.json"}.get(
+        CATEGORY, f"drive_links_review_{day}.json")
+    (OPS / link_name).write_text(json.dumps(
+        {"date": day, "folder_url": url, "files": [n for _, n in files], "file_urls": file_urls},
+        ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"[완료] Drive {parent}/{folder} — {len(files)}개 파일 · 폴더 {url or '(링크 확인 실패)'}")
+    return 0
+
+
+VAULT_SRC = ROOT / "data" / "vault_view" / "Nexus"
+VAULT_DST = os.environ.get("NEXUS_VAULT_DRIVE_PATH", "Obsidian 볼트 (서버 자동)/Nexus")
+
+
+def sync_vault() -> int:
+    """볼트 보기 → Drive 미러(승인자 지시 2026-12-07 — 노트북 작업 스케줄러 'Nexus Vault Sync' 대체).
+
+    앱이 만든 폴더에만 쓸 수 있으므로(drive.file) 승인자 볼트 폴더가 아닌 별도 폴더에 미러한다.
+    승인자가 이 'Nexus' 폴더를 Obsidian 볼트 안으로 옮기면 NEXUS_VAULT_FOLDER_ID(옮긴 폴더 ID)로 계속 갱신된다.
+    """
+    if not (VAULT_SRC / ".nexus_managed").is_file():
+        print("[경고] 볼트 보기 없음 — vault_export가 먼저 실행돼야 함, Drive 볼트 미러 건너뜀")
+        return 0
+    folder_id = os.environ.get("NEXUS_VAULT_FOLDER_ID", "")
+    dst = [f"{REMOTE}:", "--drive-root-folder-id", folder_id] if folder_id else [f"{REMOTE}:{VAULT_DST}"]
+    if DRY_RUN:
+        print(f"[정보] (시험) 볼트 미러 → {dst[0]}{'(폴더 ID 지정)' if folder_id else ''}")
+        return 0
+    r = _rclone("sync", str(VAULT_SRC), *dst, "--exclude", ".obsidian-template/**")
+    if r.returncode:
+        print(f"[오류] Drive 볼트 미러 실패: {r.stderr.strip()[-400:]}")
+        return 1
+    n = sum(1 for _ in VAULT_SRC.rglob("*.md"))
+    print(f"[완료] Drive 볼트 미러 — 노트 {n}개 → {'지정 폴더' if folder_id else VAULT_DST}")
     return 0
 
 
@@ -129,12 +203,17 @@ def main() -> int:
     ap.add_argument("--date")
     ap.add_argument("--category", help="Drive 최상위 분류(기본 G1 · 'Codex 검토')")
     ap.add_argument("--backfill-month")
+    ap.add_argument("--vault", action="store_true", help="볼트 보기를 Drive에 미러")
     ap.add_argument("--extra", action="append", default=[], help="추가로 훑을 G1 보고서 폴더(백필용)")
     a = ap.parse_args()
     global CATEGORY
     CATEGORY = a.category or CATEGORY
+    if a.vault:
+        CATEGORY = "vault"   # G1 보류 대상 아님
     if not _ready():
         return 0
+    if a.vault:
+        return sync_vault()
     extra = [Path(x) for x in a.extra]
     if a.backfill_month:
         days = sorted({_kst_day(p) for base in [PIPE, *extra] for pat in G1_PATTERNS for p in base.glob(pat)}

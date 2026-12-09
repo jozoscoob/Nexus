@@ -49,14 +49,62 @@ class Attribution:
     verdict: str = ""
     events: list[dict] = field(default_factory=list)
     note: str = ""
+    dropped: list[str] = field(default_factory=list)                    # 그날 자료 없어 회귀에서 뺀 요인
+    sources: dict[str, str] = field(default_factory=dict)               # 라벨 → 대체 출처 문구(EIA 비율 보정)
 
 
-def _series(frames: dict[str, pd.DataFrame], codes: list[str]) -> pd.Series:
+def _twin_rows(frames: dict[str, pd.DataFrame], code: str, asof: pd.Timestamp | None) -> pd.DataFrame:
+    """쌍둥이 원시 행 — available_at 시각을 자르지 않은 채 asof 이전 행만 고른 뒤 일자별 최신 가용본을 남긴다.
+
+    (먼저 일자별 1행으로 줄이고 나중에 거르면 asof 뒤에 게시된 개정본이 이전 가용본을 밀어내 둘 다 잃는다.)
+    """
+    from src.reporting.daily_brief import _naive_dates
+    parts = []
+    for df in frames.values():
+        if not {"indicator_code", "value", "price_date", "available_at"} <= set(df.columns):
+            continue
+        sub = df[df["indicator_code"] == code]
+        if sub.empty:
+            continue
+        parts.append(pd.DataFrame({
+            "price_date": _naive_dates(sub["price_date"]),
+            "value": pd.to_numeric(sub["value"], errors="coerce"),
+            "available_at": pd.to_datetime(sub["available_at"], errors="coerce", utc=True).dt.tz_localize(None)}))
+    if not parts:
+        return pd.DataFrame(columns=["price_date", "value", "available_at"])
+    t = pd.concat(parts, ignore_index=True).dropna(subset=["price_date", "value", "available_at"])
+    if asof is not None:
+        cut = pd.Timestamp(asof)
+        if cut.tzinfo is not None:
+            cut = cut.tz_convert("UTC").tz_localize(None)
+        t = t[t["available_at"] <= cut]
+    return (t.sort_values(["price_date", "available_at"]).drop_duplicates("price_date", keep="last")
+             .reset_index(drop=True))
+
+
+def _series(frames: dict[str, pd.DataFrame], codes: list[str],
+            asof: pd.Timestamp | None = None) -> pd.Series:
+    """원시 계열. 첫 코드가 동결된 TE 계열이면 TE 마지막 날짜 이후만 EIA 쌍둥이(비율 보정)로 잇는다.
+
+    `attrs["twin_from"]`에 쌍둥이 첫 날짜, `attrs["twin_note"]`에 출처 문구를 남긴다(표시용).
+    """
+    from src.forecasting.te_twin_splice import TE_TWINS, TWIN_LABEL, splice_after_te
     from src.reporting.daily_brief import _dated_series
     s = _dated_series(frames, codes)
+    twin = TE_TWINS.get(codes[0])
+    if twin and not s.empty:
+        te = _dated_series(frames, codes[:1])
+        if not te.empty:
+            tw = _twin_rows(frames, twin[0], asof)
+            s = splice_after_te(te, tw, twin[1], asof=asof)
     if s.empty:
         return pd.Series(dtype=float)
-    return s.set_index("price_date")["value"].astype(float)
+    out = s.sort_values("price_date").set_index("price_date")["value"].astype(float)
+    if "source" in s.columns and (s["source"] == TWIN_LABEL).any():
+        te_last = s.loc[s["source"] == "TE", "price_date"].max()
+        out.attrs["twin_from"] = s.loc[s["source"] == TWIN_LABEL, "price_date"].min()
+        out.attrs["twin_note"] = (f"{TWIN_LABEL} — {twin[0]}×{twin[1]}, TE 마지막 {te_last:%Y-%m-%d} 이후")
+    return out
 
 
 def load_event_calendar(path: Path = CALENDAR_PATH) -> list[dict]:
@@ -82,18 +130,43 @@ def events_near(d: pd.Timestamp, events: list[dict], bdays: int = 1) -> list[dic
 
 
 def attribute_move(frames: dict[str, pd.DataFrame], d: pd.Timestamp, move_pct: float,
-                   events: list[dict] | None = None) -> Attribution:
-    """변동일 d의 대두유 변동을 교차시장 요인과 대두유 고유 잔차로 분해(계수는 d 이전 250거래일만)."""
+                   events: list[dict] | None = None, asof: pd.Timestamp | None = None) -> Attribution:
+    """변동일 d의 대두유 변동을 교차시장 요인과 대두유 고유 잔차로 분해(계수는 d 이전 250거래일만).
+
+    asof(기본 오늘): 동결된 TE 뒤에 잇는 EIA 쌍둥이 값은 available_at ≤ asof인 것만 쓴다(발행 시점 기준).
+    """
     d = pd.Timestamp(d).normalize()
+    # 기본은 발행 시각(UTC, 자정 내림 없음) — available_at도 UTC 시각이라 같은 기준으로 비교
+    asof = pd.Timestamp.now(tz="UTC") if asof is None else pd.Timestamp(asof)
+    if asof.tzinfo is not None:                                # 시간대 있는 기준 시각은 UTC로 바꾼 뒤 시간대 제거
+        asof = asof.tz_convert("UTC").tz_localize(None)
     att = Attribution(date=d, move_pct=float(move_pct))
     zl = _series(frames, ["CBOT_BO_CLOSE"])
     cols: dict[str, pd.Series] = {}
     labels: dict[str, str] = {}
+    dropped: list[str] = []
     for key, codes, label, _grp in FACTORS:
-        s = _series(frames, codes)
-        if len(s) > BETA_WINDOW // 2:
-            cols[key] = s
-            labels[key] = label
+        s = _series(frames, codes, asof=asof)
+        if len(s) <= BETA_WINDOW // 2:
+            continue
+        obs = s.dropna()
+        if d not in obs.index:                                 # 그날 관측 없는 요인은 회귀에서 제외(앞값 채움 0 변동 방지)
+            dropped.append(f"{label}(자료 {obs.index.max():%Y-%m-%d}까지)")
+            continue
+        tf = s.attrs.get("twin_from")
+        prev = obs.index[obs.index < d]
+        if tf is not None and len(prev) and prev.max() < tf <= d:
+            # 동결 TE 마지막 값 → EIA 쌍둥이 첫 값: 가격 기준이 바뀌는 날의 변동은 시장 변동이 아님
+            dropped.append(f"{label}(기준 전환일 — TE→EIA 대체)")
+            continue
+        cols[key] = s
+        labels[key] = label
+        if "twin_from" in s.attrs and d >= s.attrs["twin_from"]:
+            att.sources[label] = s.attrs["twin_note"]
+    if dropped:
+        print(f"[정보] 변동 분해 {d:%Y-%m-%d}: 그날 자료 없는 요인 회귀 제외 — {', '.join(dropped)} "
+              f"(남은 요인: {', '.join(labels.values()) or '없음'})")
+    att.dropped = dropped
     if zl.empty or not cols:
         att.note = "원시 계열 부족 — 분해 생략"
         att.events = events_near(d, events or [])
@@ -101,6 +174,10 @@ def attribute_move(frames: dict[str, pd.DataFrame], d: pd.Timestamp, move_pct: f
     df = pd.DataFrame({"ZL": zl, **cols}).sort_index()
     df = df[df.index.dayofweek < 5].ffill(limit=3)
     r = np.log(df).diff() * 100.0
+    for k in cols:   # TE→EIA 전환일 수익률은 가격 기준 변경이지 시장 변동이 아님 — 계수 적합·표시 모두 제외
+        tf = cols[k].attrs.get("twin_from")
+        if tf is not None and tf in r.index:
+            r.loc[tf, k] = np.nan
     hist = r.loc[: d - pd.Timedelta(days=1)].dropna().tail(BETA_WINDOW)
     keys = list(cols)
     if len(hist) < 60 or d not in r.index:
@@ -132,10 +209,13 @@ def attribute_move(frames: dict[str, pd.DataFrame], d: pd.Timestamp, move_pct: f
             if labels[k] not in suspects:
                 att.same_day[labels[k]] = float(np.expm1(x[k] / 100.0) * 100.0)
     for codes, label in REFERENCE_MARKETS:
-        s = _series(frames, codes)
+        s = _series(frames, codes, asof=asof)
+        if "twin_from" in s.attrs and d >= s.attrs["twin_from"]:
+            att.sources[label] = s.attrs["twin_note"]
         if len(s) > 2 and d in s.index:
             prev = s[s.index < d]
-            if len(prev):
+            tf = s.attrs.get("twin_from")
+            if len(prev) and not (tf is not None and prev.index[-1] < tf <= d):   # 전환일 변동은 표시 안 함
                 att.same_day[label] = float((s.loc[d] / prev.iloc[-1] - 1) * 100.0)
     att.explained = float(sum(att.contributions.values()))
     att.residual = att.move_pct - att.explained
@@ -185,6 +265,10 @@ def render_attribution_items(att: Attribution) -> list[str]:
         items.append(f"{head}·{str(e.get('date'))[5:]}: {e.get('title_ko', '')} — {src}")
     if not [e for e in att.events if pd.Timestamp(e["date"]) <= att.date]:
         items.append("날짜가 확인된 사건 없음(사건 달력 기준) — 위 분해만으로 판단")
+    if att.dropped:
+        items.append(f"회귀 제외(그날 자료 없음): {', '.join(att.dropped)}")
+    for label, note in att.sources.items():
+        items.append(f"자료 출처: {label} — {note}")
     if att.note:
         items.append(att.note)
     return items

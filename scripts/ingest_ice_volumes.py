@@ -148,6 +148,7 @@ def parse_ice_file(path: Path, market: str) -> pd.DataFrame:
                     # A-125: 컬럼명 계약은 프로젝트 전역에서 `value`다. `volume`으로
                     #   내보내던 탓에 G1 로더(값 컬럼=value)가 ICE를 조용히 건너뛰었다.
                     "value":         float(val),
+                    "unit":          "contracts",          # A2(2026-12-07): 월간 거래량 계약 수
                     "indicator_code": f"ICE_{market}_{_slug(product)}_{_instrument(group, contract)}",
                     "source_name":   "ICE_MonthlyVolumes_xlsx",
                     "ingested_at":   pd.Timestamp.now("UTC"),

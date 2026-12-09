@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 OUTPUT_DIR  = "data/raw"
+BDI_STALE_BDAYS = 5   # BDI 내용 날짜가 이 영업일 수보다 오래되면 '갱신 중단'(일별 지수)
 # G1_REPORT_DIR: 실행별 격리 디렉터리 지정용 — 과거 산출물이 glob에 섞여
 # 재발행되는 것을 차단 (GPT 교차검증 정정 2026-08-14)
 REPORT_DIR  = os.environ.get("G1_REPORT_DIR", "reports/pipeline")
@@ -443,8 +444,9 @@ def _load_all_parquets(days: int = 7) -> dict[str, pd.DataFrame]:
     cutoff = date.today() - timedelta(days=days)
     frames: dict[str, list[pd.DataFrame]] = {k: [] for k in FILE_PATTERNS}
 
-    for f in sorted(glob.glob(f"{OUTPUT_DIR}/**/*.parquet", recursive=True)
-                    + glob.glob(f"{OUTPUT_DIR}/*.parquet")):
+    # '**' 재귀 글로브는 최상위 파일도 포함 — 별도 '*.parquet' 글로브를 더하면 최상위 파일이 두 번 적재됐다
+    #   (TE 행 2배·BDI z n=2배). 정규화 경로 기준으로 파일당 한 번만 읽는다.
+    for f in sorted({os.path.normpath(p) for p in glob.glob(f"{OUTPUT_DIR}/**/*.parquet", recursive=True)}):
         name = Path(f).stem
         try:
             df = pd.read_parquet(f)
@@ -1171,6 +1173,28 @@ def _series_from_frames(
     return pd.Series(dtype="float64")
 
 
+def _content_last_date(frames: dict[str, pd.DataFrame], codes: list[str]) -> pd.Timestamp | None:
+    """`_series_from_frames`와 같은 우선순위로 고른 계열의 **내용 날짜**(price_date, 없으면 event_time) 최댓값.
+
+    신선도는 재파싱 시각(ingested_at)이 아니라 이 날짜로 판정한다 — 수동 xlsx를 매일 다시 읽어도
+    내용이 2026-11-19에서 멈췄으면 갱신 중단으로 보여야 한다.
+    """
+    for code in codes:
+        dates: list[pd.Series] = []
+        for df in frames.values():
+            if "indicator_code" not in df.columns or "value" not in df.columns:
+                continue
+            col = next((c for c in ("price_date", "event_time") if c in df.columns), None)
+            sub = df[(df["indicator_code"] == code) & pd.to_numeric(df["value"], errors="coerce").notna()]
+            if col and not sub.empty:
+                d = pd.to_datetime(sub[col], errors="coerce", utc=True).dt.tz_convert(None)
+                dates.append(d)
+        if dates:
+            last = pd.concat(dates).max()
+            return None if pd.isna(last) else last.normalize()
+    return None
+
+
 def _iqr_cap(s: pd.Series, k: float = 1.5) -> pd.Series:
     """IQR 방식 이상치 캡핑 (MEMORY M-003 · 설계결정 D6).
 
@@ -1323,20 +1347,24 @@ def _check_structural_breaks(frames: dict[str, pd.DataFrame]) -> list[dict]:
         })
 
     # BDI z-score — 9개년 TE_BDI 우선, 폴백 shipping_indices BDI. IQR 캡 + min_periods=30 (A-062)
-    bdi_vals = _series_from_frames(frames, ["TE_BDI", "BDI"])
-    bdi_fresh = (_is_fresh(frames["te_commodities_historical"])
-                 if "te_commodities_historical" in frames
-                 else (_is_fresh(frames["shipping_indices"]) if "shipping_indices" in frames else False))
+    bdi_codes = ["TE_BDI", "BDI"]
+    bdi_vals = _series_from_frames(frames, bdi_codes)
+    # 신선도 = 내용 날짜(쓰인 계열의 최신 price_date) 기준 — ingested_at은 xlsx 재파싱만으로도 갱신됨
+    bdi_last = _content_last_date(frames, bdi_codes)
+    bdi_fresh = (bdi_last is not None
+                 and np.busday_count(bdi_last.date(), date.today()) <= BDI_STALE_BDAYS)
     if len(bdi_vals) >= 30:
         z, n_obs, conf = _rolling_zscore(bdi_vals, window=90, min_periods=30)
-        conf_icon = "✅ 최신" if bdi_fresh else "⚠️ STALE 의심"
+        asof_txt = f"{bdi_last:%Y-%m-%d} 기준" if bdi_last is not None else "기준일 미상"
+        verdict = "🚨 임계초과" if (z == z and z > 2.0) else "✅ 정상"
         alerts.append({
             "변수": "BDI_ZSCORE",
-            "현재값": f"{z:.2f} (n={n_obs}, {conf})",
+            "현재값": f"{z:.2f} (n={n_obs}, {conf}, {asof_txt})",
             "임계값": "2.0σ",
-            "상태": "🚨 임계초과" if (z == z and z > 2.0) else "✅ 정상",
+            # 갱신이 멈춘 값은 오늘의 경보·정상으로 읽히지 않게 상태 자체를 갱신 중단으로 둔다(당시 판정은 병기)
+            "상태": verdict if bdi_fresh else f"⚠️ 갱신 중단({asof_txt} · 당시 {verdict[2:]})",
             "설명": THRESHOLDS["BDI"]["label"],
-            "데이터신선도": conf_icon,
+            "데이터신선도": f"✅ 최신({asof_txt})" if bdi_fresh else f"⚠️ 갱신 중단 — 내용 {asof_txt}",
         })
     elif len(bdi_vals) > 0:
         alerts.append({

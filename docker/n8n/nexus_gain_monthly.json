@@ -1,0 +1,209 @@
+{
+  "id": "nexusGainMonthly01",
+  "name": "Nexus GAIN 월간 수집",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual",
+      "name": "수동 실행",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 1-3 * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule",
+      "name": "매월 1~3일 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 매월 1~3일 08:00에 깨어나 '그 달 첫 영업일(월~금)'일 때만 통과 — 공휴일은 고려하지 않음\nconst now = $now.setZone('Asia/Seoul');\nconst d = now.day, wd = now.weekday;   // weekday: 월=1 … 일=7\nconst first = wd <= 5 && (d === 1 || wd === 1);\nreturn first ? [{ json: { first_business_day: now.toISODate() } }] : [];"
+      },
+      "id": "first_bd",
+      "name": "첫 영업일 확인",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://runner:8000/run/gain_monthly",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Runner-Token",
+              "value": "={{ $env.RUNNER_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 7200000,
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "id": "gain_monthly",
+      "name": "GAIN 월간 수집·요약",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const steps = [\"GAIN 월간 수집·요약\"];\nconst fails = [];\nfor (const s of steps) {\n  let r;\n  try { r = $(s).first().json; } catch (e) { continue; }\n  const body = r.body || r;\n  const code = r.statusCode ?? 200;\n  if (code >= 400 || (Array.isArray(body.failed) && body.failed.length)) {\n    fails.push({ step: s, status: code, failed: body.failed || body.error || null, log: body.log || null });\n  }\n}\nreturn [{ json: { workflow: $workflow.name, ok: fails.length === 0, fails, at: new Date().toISOString() } }];"
+      },
+      "id": "check",
+      "name": "결과 점검",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $json.ok ? [] : [{ json: $json }];"
+      },
+      "id": "only_fail",
+      "name": "실패만 통과",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://runner:8000/alert",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Runner-Token",
+              "value": "={{ $env.RUNNER_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "alert",
+      "name": "실패 알림 기록",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1180,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "수동 실행": {
+      "main": [
+        [
+          {
+            "node": "GAIN 월간 수집·요약",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "매월 1~3일 08:00": {
+      "main": [
+        [
+          {
+            "node": "첫 영업일 확인",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "첫 영업일 확인": {
+      "main": [
+        [
+          {
+            "node": "GAIN 월간 수집·요약",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GAIN 월간 수집·요약": {
+      "main": [
+        [
+          {
+            "node": "결과 점검",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "결과 점검": {
+      "main": [
+        [
+          {
+            "node": "실패만 통과",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "실패만 통과": {
+      "main": [
+        [
+          {
+            "node": "실패 알림 기록",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "timezone": "Asia/Seoul",
+    "executionOrder": "v1",
+    "errorWorkflow": "nexusErrorAlert01"
+  }
+}

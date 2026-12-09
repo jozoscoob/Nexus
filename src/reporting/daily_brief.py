@@ -1339,6 +1339,47 @@ def _maritime_inputs(frames: dict[str, pd.DataFrame], reg: dict) -> tuple[dict, 
     return inputs, series
 
 
+# A8(Codex 2026-12-07): 주기가 서로 다른 원천의 기준일을 적시성 카드에 함께 표기(표시 전용).
+_SOURCE_BASE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("NASA 일사·PAR", ("ALLSKY_SFC_SW_DWN_", "ALLSKY_SFC_PAR_TOT_")),
+    ("FRED 환율", ("DEXKOUS", "DEXBZUS", "DEXCHUS", "DEXMAUS")),
+    ("COT", ("COT_SBO_",)),
+    ("ESR 한국 대두유", ("ESR_SBO_KR_",)),
+    ("트레이딩이코노믹스(수동 업로드)", ("TE_",)),
+)
+
+
+def _source_base_dates(frames: dict[str, pd.DataFrame]) -> list[tuple[str, str]]:
+    """원천 묶음별 최신 관측 기준일(price_date) — 없는 묶음은 생략."""
+    latest: dict[str, pd.Timestamp] = {}
+    for df in frames.values():
+        if "indicator_code" not in df.columns or "price_date" not in df.columns:
+            continue
+        codes = df["indicator_code"].astype(str)
+        for label, prefixes in _SOURCE_BASE_GROUPS:
+            d = _naive_dates(df.loc[codes.str.startswith(prefixes), "price_date"]).max()
+            if pd.notna(d) and (label not in latest or d > latest[label]):
+                latest[label] = d
+    return [(label, f"{latest[label]:%Y-%m-%d}") for label, _ in _SOURCE_BASE_GROUPS if label in latest]
+
+
+# A10(Codex 2026-12-07): AIS 수신기(ais_listener) 최신일 위치 메시지 0건 = 수신 공백 — 통항 0척으로 읽지 않게 표기.
+_AIS_LISTENER_KO = {"HORMUZ": "호르무즈", "MALACCA": "말라카", "BAB_EL_MANDEB": "바브엘만데브",
+                    "SUEZ": "수에즈", "PANAMA": "파나마", "KOREA_STRAIT": "대한해협"}
+_CP_AIS_STRAITS = {"hormuz": ("HORMUZ",), "malacca": ("MALACCA",), "panama": ("PANAMA",),
+                   "red_sea": ("BAB_EL_MANDEB", "SUEZ")}
+
+
+def _ais_unobserved(frames: dict[str, pd.DataFrame]) -> dict[str, str]:
+    """최신일 AIS_{해협}_POSITION_MSGS가 0인 해협 → {해협 코드: 기준일}. 점수·밴드는 건드리지 않음."""
+    out: dict[str, str] = {}
+    for strait in _AIS_LISTENER_KO:
+        s = _dated_series(frames, [f"AIS_{strait}_POSITION_MSGS"])
+        if not s.empty and float(s["value"].iloc[-1]) == 0:
+            out[strait] = f"{s['price_date'].iloc[-1]:%Y-%m-%d}"
+    return out
+
+
 def _maritime_block(frames: dict[str, pd.DataFrame]) -> tuple[dict[str, str], str, dict]:
     """해상 위협 점수 산출 → (모식도 점등 상태, 해협 카드 HTML, 결과 dict). 실패 시 정직 강등."""
     try:
@@ -1355,9 +1396,12 @@ def _maritime_block(frames: dict[str, pd.DataFrame]) -> tuple[dict[str, str], st
     routes_ko = reg.get("route_names_ko") or _ROUTE_KO
     cards: list[str] = []
     ok_names: list[str] = []
+    unobs = _ais_unobserved(frames)
     for s in res["chokepoints"]:
+        no_obs = [_AIS_LISTENER_KO[x] for x in _CP_AIS_STRAITS.get(s.key, ()) if x in unobs]
+        no_obs_txt = f" (선박 위치 관측 없음: {'·'.join(no_obs)})" if no_obs else ""
         if s.band == "ok":                                    # 정상 항로는 설명 생략(9/13 지시)
-            ok_names.append(f"{s.name_ko} {s.score}점")
+            ok_names.append(f"{s.name_ko} {s.score}점{no_obs_txt}")
             continue
         cls, lab = badge.get(s.band, ("acc", "미확인"))
         if s.band == "crit":
@@ -1393,6 +1437,8 @@ def _maritime_block(frames: dict[str, pd.DataFrame]) -> tuple[dict[str, str], st
             if _txt and _txt not in ("미확인", "unknown"):
                 _narr = f'<div class="cap">최근 관측: {_esc(_txt[:160])}</div>'
         awrp = awrp + _narr
+        no_obs_cap = (f'<div class="cap">선박 위치 관측 없음: {_esc("·".join(no_obs))} '
+                      '— 수신 메시지 0건(통항 0척이 아님)</div>') if no_obs else ""
         partial = (f'<span class="pill acc">일부 항목만 계산 · 미확인 {len([c for c in s.components.values() if c.points is None])}</span>'
                    if s.partial else "")
         cards.append(f"""
@@ -1405,6 +1451,7 @@ def _maritime_block(frames: dict[str, pd.DataFrame]) -> tuple[dict[str, str], st
       <div class="cp-meta"><span>항로</span>{_esc(rel)}</div>
       <div class="cp-meta"><span>소요 기간</span>{_esc(lt_txt)} <small>{_esc(lt_src)}</small></div>
       {awrp}
+      {no_obs_cap}
       {('<div class="cap">확인 못 한 항목: ' + _esc(_humanize(" · ".join(s.missing))) + '</div>') if s.missing else ''}
     </div>""")
     kd, pr = res["korea_direct"], res["propagation"]
@@ -1415,8 +1462,13 @@ def _maritime_block(frames: dict[str, pd.DataFrame]) -> tuple[dict[str, str], st
                 + (" · 부분 산출" if d.get("partial") else ""))
     ok_line = (f'<div class="cap">정상 통과(설명 생략): {_esc(" · ".join(ok_names))}</div>'
                if ok_names else "")
+    unobs_line = ""
+    if unobs:
+        names = " · ".join(_AIS_LISTENER_KO[k] for k in unobs)
+        unobs_line = (f'<div class="cap">선박 위치 관측 없음(최근 수신 메시지 0건, 기준 {max(unobs.values())}): '
+                      f'{_esc(names)} — 통항 0척이 아니라 수신 공백일 수 있음</div>')
     head = (f'<div class="cp-index">{_idx_txt(kd, "한국향 직접 경유 노출")} · '
-            f'{_idx_txt(pr, "운임 전파 축")}</div>' + ok_line)
+            f'{_idx_txt(pr, "운임 전파 축")}</div>' + ok_line + unobs_line)
     return st, head + '<div class="cp-grid">' + "".join(cards) + "</div>", res
 
 
@@ -1942,6 +1994,9 @@ def build_daily_brief(
     fresh_missing = int(_fl.str.contains("❌").sum())
     fresh_upload = int(_fl.str.contains("📥").sum())        # A-271: 승인자 업로드본 갱신 필요(파이프라인 결함 아님)
     fresh_timely = fresh_ok + fresh_cycle
+    base_dates = _source_base_dates(frames)
+    base_line = ("<br>원천 기준일: " + " · ".join(f"{_esc(k)} {v}" for k, v in base_dates)
+                 if base_dates else "")
 
     # ── KPI 블록 ──
     kpi_cards = []
@@ -1978,7 +2033,7 @@ def build_daily_brief(
       <div class="chg flat">{('<span class="pill ok">주기 내 수집</span>'
                               if fresh_total and fresh_over == 0 and fresh_missing == 0
                               else '<span class="pill warn">확인 필요</span>')}</div>
-      <div class="foot">적시 {fresh_ok} · 주기 내(월간·연간 정상 지연) {fresh_cycle} · 기한 초과 {fresh_over} · 미수집 {fresh_missing}{f" · 업로드 갱신 필요 {fresh_upload}" if fresh_upload else ""}</div></div>""")
+      <div class="foot">적시 {fresh_ok} · 주기 내(월간·연간 정상 지연) {fresh_cycle} · 기한 초과 {fresh_over} · 미수집 {fresh_missing}{f" · 업로드 갱신 필요 {fresh_upload}" if fresh_upload else ""}{base_line}</div></div>""")
 
     # ── 한눈 요약 4단 문장 (규칙 기반) ──
     if kpi and kpi.wk_pct is not None:
@@ -2184,6 +2239,10 @@ def build_daily_brief(
             d1_txt = _chg_html(d1) if d1 is not None else "—"
             d5_txt = _chg_html(d5) if d5 is not None else "—"
         spark = _svg_spark([float(x) for x in v.tail(8)])
+        last_d = s["price_date"].iloc[-1]
+        if not spec.get("monthly") and np.busday_count(last_d.date(), today) > DISPLAY_Z_MAX_GAP_BDAYS:
+            # 원천 갱신 중단(예: TE 수동 업로드 마지막 날) — 현재 값처럼 읽히지 않게 데이터 마지막 날짜를 붙인다
+            val += f'<span class="src">{last_d:%Y-%m-%d} 기준 · 이후 갱신 없음</span>'
         snap_rows.append(
             f'<tr><td>{spec["label"]}<span class="src">{spec["src"]}</span></td>'
             f'<td class="num">{val}</td><td>{d1_txt}</td><td>{d5_txt}</td>'

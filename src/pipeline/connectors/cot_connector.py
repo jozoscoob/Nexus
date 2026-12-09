@@ -15,6 +15,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import report_sources, track  # noqa: E402
 
 COT_URL = "https://publicreporting.cftc.gov/resource/72hh-3qpy.json"
 SBO_MARKET_CODE = "007601"
@@ -57,9 +58,10 @@ def to_long(raw: pd.DataFrame) -> pd.DataFrame:
     return long
 
 
+@report_sources("cot")
 def run() -> None:
     start_year = int(os.environ.get("HISTORICAL_START_YEAR", "2010"))
-    raw = fetch_cot(start_year)
+    raw = track("CFTC COT", fetch_cot(start_year))
     if raw.empty:
         raise SystemExit("[오류] COT 응답 0건 — 시장 코드·네트워크 확인 필요")
     df = attach_asof(to_long(raw), source="CFTC_COT")

@@ -19,6 +19,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import record, report_sources, track  # noqa: E402
 
 PW_URL = ("https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/"
           "Daily_Chokepoints_Data/FeatureServer/0/query")
@@ -106,18 +107,21 @@ def to_long(raw: pd.DataFrame) -> pd.DataFrame:
     return long
 
 
+@report_sources("portwatch")
 def run() -> None:
     start_year = int(os.environ.get("HISTORICAL_START_YEAR", "2019"))  # 원천 시작 2019-01-01
     try:
-        raw = fetch_portwatch(f"{max(start_year, 2019)}-01-01")
+        raw = track("IMF PortWatch", fetch_portwatch(f"{max(start_year, 2019)}-01-01"))
     except RuntimeError as e:
         # 2026-11-24 확인: IMF가 Daily_Chokepoints_Data를 비공개 전환(질의 499 Token Required·항목 403).
         # 코드 결함이 아닌 원천 접근 변경 — 기존 parquet 유지, 경고로 요약 메일에 노출(실패로 매일 빨간불 방지).
         if "Token Required" in str(e) or "GWM_0003" in str(e):
             print("[경고] PortWatch 원천 비공개 전환(토큰 필요) — 갱신 건너뜀, 이전 해협 데이터 유지")
+            record("IMF PortWatch", error="원천 비공개(토큰 필요)")
             return
         if "ArcGIS 오류 응답" in str(e):   # 2026-12-01: 400 "Object reference not set…" — IMF 서버 측 오류
             print(f"[경고] PortWatch 서버 측 오류 — 갱신 건너뜀, 이전 해협 데이터 유지(다음 실행 재시도): {str(e)[-120:]}")
+            record("IMF PortWatch", error="ArcGIS 서버 측 오류")
             return
         raise
     if raw.empty:

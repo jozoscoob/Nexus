@@ -22,6 +22,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import record, report_sources, track  # noqa: E402
 
 # ── 상수 ──────────────────────────────────────────────────────────────────────
 FRED_BASE = "https://api.stlouisfed.org/fred/series/observations"
@@ -30,7 +31,12 @@ BOK_BASE  = "https://ecos.bok.or.kr/api/StatisticSearch"
 OUTPUT_DIR = "data/raw"
 # 개정되지 않는 일별 시장 지표 — 최초 발표본(ALFRED) 요청이 무의미하고, VIXCLS는 vintage가 3,980개라
 # output_type=4 상한(2,000)을 넘어 매일 400을 받았다(2026-11-26 확인). 표준 요청으로 바로 받는다.
-FRED_NO_VINTAGE = {"VIXCLS", "DCOILBRENTEU", "DCOILWTICO"}
+# 2026-12-07: 표준 요청 응답의 realtime_start는 **요청일**이다(게시일 아님) → 이 계열은 release_time을
+#   비워 asof.py 규칙(DCOIL·DDFUEL·DHOIL·DGAS·VIXCLS)이 추정하게 한다(te_to_fred_impact_2026_12_07 §0-2).
+# 개정되는 IMF 월간 유지류 가격: ALFRED 최초 게시값만 과거 시점 입력으로 인정한다. 표준 응답(전 구간 폴백·첫 vintage
+# 이전 보충)은 이후 개정이 반영된 값일 수 있으므로 가용 시각 = 이번 수집 시각(소급 금지 — Codex 2026-12-08).
+FRED_FIRST_RELEASE_ONLY = {"PPOILUSDM", "PSOILUSDM", "PROILUSDM", "PSUNOUSDM"}
+FRED_NO_VINTAGE = {"VIXCLS", "DCOILBRENTEU", "DCOILWTICO", "DDFUELNYH", "DHOILNYH", "DGASNYH"}
 FRED_UNITS = {
     "FEDFUNDS": "%",
     "CPIAUCSL": "index (1982–1984=100)",
@@ -45,6 +51,15 @@ FRED_UNITS = {
     "PSOILUSDM": "USD/MT",      # IMF 대두유
     "PROILUSDM": "USD/MT",      # IMF 유채유
     "PSUNOUSDM": "USD/MT",      # IMF 해바라기유
+    "PPOILUSDM": "USD/MT",      # IMF 팜유 — PSOILUSDM은 대두유이며 팜유 짝은 이 계열(§0-1)
+    # EIA 뉴욕항 일별 현물(TE 난방유·휘발유 대체) — 주 단위 게시, 개정 없음
+    "DDFUELNYH": "USD/gal",     # 초저유황 디젤
+    "DHOILNYH": "USD/gal",      # 2호 난방유
+    "DGASNYH": "USD/gal",       # 일반 휘발유
+    # 단위 환산용 환율(normalize_te_units.py) — H.10 일별
+    "DEXUSEU": "USD/EUR",
+    "DEXCAUS": "CAD/USD",
+    "DEXINUS": "INR/USD",
 }
 
 
@@ -79,13 +94,16 @@ def _fetch(url: str, params: dict[str, Any], max_retries: int = 4) -> dict:
                     mode = "ALFRED" if "output_type" in params else "표준"
                     print(f"[경고] FRED 400: 계열={params.get('series_id')}, 요청={mode}, 사유={reason}")
                 else:
-                    print(f"[경고] API 400 응답 ({base}): 요청 거절. 건너뜀.")
+                    print(f"[경고] API 400 응답 ({httpx.URL(url).host}): 요청 거절. 건너뜀.")  # 경로 키(BOK) 비노출
                 return {}
             r.raise_for_status()
             return r.json()
         except (httpx.HTTPStatusError, httpx.RequestError) as e:
             if attempt == max_retries - 1:
-                raise RuntimeError(f"[오류] API 호출 실패 ({url}): {e}") from e
+                # URL·예외 원문에는 쿼리 키(FRED·EIA)나 경로 키(BOK)가 들어 있어 로그·실행 기록에 남기지 않는다
+                status = e.response.status_code if isinstance(e, httpx.HTTPStatusError) else "-"
+                raise RuntimeError(f"[오류] API 호출 실패 ({httpx.URL(url).host}): "
+                                   f"{type(e).__name__} status={status}") from None
             time.sleep(delay)
             delay *= 2
     return {}
@@ -111,13 +129,15 @@ def fetch_fred_series(series_id: str, start: str, end: str) -> pd.DataFrame:
         "realtime_end": "9999-12-31",
         "output_type": "4",               # 4 = initial release only
     }
-    if series_id in FRED_NO_VINTAGE:
+    used_alfred = series_id not in FRED_NO_VINTAGE
+    if not used_alfred:
         params = {k: v for k, v in params.items() if k not in ("realtime_start", "realtime_end", "output_type")}
     data = _fetch(FRED_BASE, params)
     obs = data.get("observations", [])
-    if not obs and "output_type" in params:
+    if not obs and used_alfred:
         # ALFRED 파라미터를 지원하지 않는 응답이면 표준 요청으로 폴백
         print(f"[정보] FRED {series_id}: ALFRED 응답 없음 — 표준 요청으로 재시도")
+        used_alfred = False
         data = _fetch(FRED_BASE, {k: v for k, v in params.items()
                                   if k not in ("realtime_start", "realtime_end", "output_type")})
         obs = data.get("observations", [])
@@ -130,7 +150,11 @@ def fetch_fred_series(series_id: str, start: str, end: str) -> pd.DataFrame:
         print(f"[경고] FRED {series_id} 컬럼 누락: {missing}")
         return pd.DataFrame()
 
-    keep = ["date", "value"] + [c for c in ("realtime_start",) if c in df.columns]
+    # 표준 요청의 realtime_start는 요청일이라 게시일로 쓰면 전 행이 '오늘 공개'가 된다
+    # (Brent 2010~ 4,280행이 2026-12-04 가용 → mart 0행). ALFRED 응답일 때만 실측 게시일로 채택.
+    keep = ["date", "value"] + [c for c in ("realtime_start",) if used_alfred and c in df.columns]
+    if not used_alfred:
+        print(f"[정보] FRED {series_id}: 표준 요청 — release_time 비움(asof 규칙 추정)")
     df = df[keep].copy()
     df = df.rename(columns={"date": "price_date"})
     df["price_date"] = pd.to_datetime(df["price_date"])
@@ -173,6 +197,14 @@ def fetch_fred_series(series_id: str, start: str, end: str) -> pd.DataFrame:
                     df = pd.concat([df2, df], ignore_index=True)
                     print(f"[정보] FRED {series_id}: 앞구간 {len(df2):,}건 병합 "
                           f"(총 {len(df):,}건)")
+    if series_id in FRED_FIRST_RELEASE_ONLY and not df.empty:
+        if "release_time" not in df.columns:
+            df["release_time"] = pd.NaT
+        unverified = df["release_time"].isna()
+        if unverified.any():
+            df.loc[unverified, "release_time"] = pd.Timestamp.now(tz="UTC").tz_localize(None)
+            print(f"[정보] FRED {series_id}: 최초 게시값 미확인 {int(unverified.sum()):,}건 — 가용 시각을 이번 수집 "
+                  "시각으로 둠(과거 시점 입력 제외)")
     df["unit"] = FRED_UNITS.get(series_id, "")
     return df
 
@@ -400,6 +432,7 @@ def fetch_kosis_cpi_korea(start_yyyymm: str = "201001") -> pd.DataFrame:
     return df
 
 
+@report_sources("economic")
 def run(start_date: str | None = None, end_date: str | None = None) -> None:
     # 2010.01 기준선(조정자): HISTORICAL_START_YEAR 환경변수 우선, 기본 2010
     if start_date is None:
@@ -412,11 +445,12 @@ def run(start_date: str | None = None, end_date: str | None = None) -> None:
     def _safe(fn: Callable, *args: Any, label: str = "", **kwargs: Any) -> pd.DataFrame:
         """개별 커넥터 실패를 격리 — 단일 실패가 전체 파이프라인을 중단시키지 않음."""
         try:
-            frame = fn(*args, **kwargs)
+            frame = track(label or fn.__name__, fn(*args, **kwargs))
             print(f"[수집] {label or fn.__name__}: {'행 없음' if frame.empty else f'{len(frame):,}행'}")
             return frame
         except Exception as e:
             print(f"[경고] {label or fn.__name__} 수집 실패: {e}")
+            record(label or fn.__name__, error=str(e))
             return pd.DataFrame()
 
     frames = [
@@ -436,10 +470,14 @@ def run(start_date: str | None = None, end_date: str | None = None) -> None:
         # 추후 BCRA(아르헨티나 중앙은행) API 또는 IMF IFS API로 대체 예정 (MEMORY D-002)
         _safe(fetch_fred_series, "DEXCHUS", start, end, label="FRED DEXCHUS (CNY/USD)"),
         _safe(fetch_fred_series, "DEXMAUS", start, end, label="FRED DEXMAUS (MYR/USD)"),
+        # 2026-12-07: TE 단위 환산(normalize_te_units.py)용 — DEXBZUS와 같은 ALFRED 경로
+        *[_safe(fetch_fred_series, s, start, end, label=f"FRED {s} (단위 환산 환율)")
+          for s in ("DEXUSEU", "DEXCAUS", "DEXINUS")],
         # ── 시장 리스크 ────────────────────────────────────────────────────────
         _safe(fetch_fred_series, "VIXCLS",  start, end, label="FRED VIXCLS"),
         *[_safe(fetch_fred_series, s, start, end, label=f"FRED {s} (TE 대체)")
-          for s in ("DCOILBRENTEU", "DCOILWTICO", "PSOILUSDM", "PROILUSDM", "PSUNOUSDM")],
+          for s in ("DCOILBRENTEU", "DCOILWTICO", "PSOILUSDM", "PROILUSDM", "PSUNOUSDM",
+                    "PPOILUSDM", "DDFUELNYH", "DHOILNYH", "DGASNYH")],
         # ── 한국 수입 통계 (KOSIS — 연결 확인만; 실 데이터는 data.go.kr 전환 예정) ──
         _safe(fetch_kosis_cpi_korea, label="KOSIS CPI_KOREA (DT_1J22003)"),
     ]

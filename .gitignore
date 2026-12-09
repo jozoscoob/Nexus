@@ -91,6 +91,7 @@ data/vault_view/
 # 실행 보고·Codex 교차검증 산출물(로컬 전용 — 수치 포함)
 reports/ops/pipeline_run_*.html
 reports/ops/codex_verify_*.md
+reports/ops/connector_status_*.json
 reports/terminal/
 
 # 저장소 제외(2026-11-20 감사) — 로컬 보관만: 이전 직장 내부 보고·인프라 문서, 유료 템플릿 WBS, 저널 원문·전문 변환본(저작권)
@@ -103,3 +104,7 @@ docs/research_desk/references/markdown/
 codex_work/
 data/snapshots/codex_backup/
 reports/ops/codex_proposals_*
+# GDELT 병행 수집(섀도) 산출 — 재생성 가능
+data/shadow/
+# GAIN 수집 상태(해시 캐시·카탈로그) — 서버·PC별 로컬 상태, 재생성 가능
+data/raw/USDA/FAS/GAIN/.fetch_state/

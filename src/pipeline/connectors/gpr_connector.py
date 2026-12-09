@@ -20,6 +20,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
+from src.pipeline.run_status import report_sources, track  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 # A-138: 구 policyuncertainty.com 미러 404 — GPR(Caldara-Iacoviello)의 원 호스트는
@@ -77,14 +78,19 @@ def _parse_gpr_frame(df_raw: pd.DataFrame, indicator: str, url: str) -> pd.DataF
             errors="coerce",
         )
     else:
-        date_col = next(
+        # 'date'(날짜형)를 'DAY'(정수 YYYYMMDD)보다 먼저 고른다 — 정수를 그대로 변환하면 1970년(ns)이 되어
+        # 일별 파일 전량이 기간 필터에서 사라졌음(GPR_DAILY 0건, 2026-12-08 진단)
+        date_col = next((c for c in cols if c.lower() == "date"), None) or next(
             (c for c in cols
              if any(k in c.lower() for k in ("date", "day", "month"))), None)
         if date_col is None:
             print(f"[경고] GPR 날짜 컬럼 탐지 실패 ({url}). 실제 컬럼: {cols}")
             return pd.DataFrame()
         df = df_raw[[date_col, gpr_col]].dropna()
-        price_date = pd.to_datetime(df[date_col], errors="coerce")
+        if pd.api.types.is_numeric_dtype(df[date_col]):
+            price_date = pd.to_datetime(df[date_col].astype("int64").astype(str), format="%Y%m%d", errors="coerce")
+        else:
+            price_date = pd.to_datetime(df[date_col], errors="coerce")
 
     out = pd.DataFrame({
         "price_date": price_date,
@@ -643,6 +649,7 @@ def _fetch_geopolitical_event_proxy() -> pd.DataFrame:
     return df
 
 
+@report_sources("gpr")
 def run() -> None:
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     today = date.today().strftime("%Y%m%d")
@@ -653,14 +660,14 @@ def run() -> None:
 
     if backfill_mode:
         print("[정보] BACKFILL_MODE 활성화 — Perplexity 실시간 수집 건너뜀 (역사 데이터만 수집)")
-        frames = [_fetch_gpr_index()]
+        frames = [track("GPR 지수", _fetch_gpr_index())]
     else:
         frames = [
-            _fetch_gpr_index(),
-            _fetch_gpr_realtime(),
-            _fetch_hormuz_realtime(),
-            _fetch_policy_news_proxy(),
-            _fetch_geopolitical_event_proxy(),
+            track("GPR 지수", _fetch_gpr_index()),
+            track("GPR 실시간", _fetch_gpr_realtime()),
+            track("호르무즈 실시간", _fetch_hormuz_realtime()),
+            track("정책 뉴스 프록시", _fetch_policy_news_proxy()),
+            track("지정학 이벤트 프록시", _fetch_geopolitical_event_proxy()),
         ]
 
     frames = [f for f in frames if not f.empty]
