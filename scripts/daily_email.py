@@ -197,13 +197,15 @@ STAGE = {   # 작업 → (단계 이름, 실패 유형)
     "collect_free": ("수집", "데이터 수집 실패"), "te_update": ("TE 시세 수집", "데이터 수집 실패"),
     "digest": ("비정형 다이제스트", "데이터 수집 실패"), "codex_summarize": ("Codex 문서 요약", "데이터 가공/정제 실패"),
     "manual_parsers": ("수동 업로드 판독", "데이터 가공/정제 실패"), "mart_build": ("마트 구축", "데이터 가공/정제 실패"),
-    "vault_export": ("볼트 보기", "데이터 가공/정제 실패"), "quality": ("품질 점검", "데이터 가공/정제 실패"),
+    "vault_export": ("볼트 보기", "결과 전달 실패"), "quality": ("품질 점검", "데이터 가공/정제 실패"),
     "codex_verify_semantic": ("Codex 시맨틱 검토", "데이터 분석 실패"),
     "codex_verify_data": ("Codex 데이터 검토", "데이터 분석 실패"),
     "band_compare": ("범위 방식 비교", "데이터 분석 실패"), "baseline": ("기준선", "데이터 분석 실패"),
     "g1_report": ("G1 보고서", "데이터 분석 실패"), "g2_preview": ("G2 화면", "데이터 분석 실패"),
-    "run_report": ("실행 보고", "결과 보고 실패"), "drive_upload": ("Drive 저장", "결과 전달 실패"),
+    "run_report": ("실행 보고", "결과 전달 실패"), "drive_upload": ("Drive 저장", "결과 전달 실패"),
 }
+# 승인자 지시 2026-12-10: 수집·가공/정제·분석에 더해 4번째 유형 '결과 전달 실패' 유지 —
+#   결과물을 내보내는 작업(실행 보고 페이지·볼트 보기·Drive 저장)을 모두 여기에 묶음
 MECHANISM = {   # 실패 단계의 작동 방식(메일 1부 — 실패 시 '적용된 메커니즘')
     "collect_free": "runs every free connector (prices, FX, weather, trade, policy) and writes dated parquet files",
     "te_update": "refreshes Trading Economics price series from the uploaded workbooks",
