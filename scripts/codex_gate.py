@@ -75,6 +75,56 @@ SEM_KEYS = {"entity_proposals": "새 용어·사건", "causal_chain_proposals": 
 KO_FIELDS = ("reason_ko", "purpose_ko", "risk_ko")
 
 
+REGISTER = ROOT / "src" / "semantic" / "codex_review_register.yaml"
+
+
+def _norm_quote(s: object) -> str:
+    """발췌 비교용 정규화 — 따옴표 통일·공백(줄바꿈 포함) 압축·소문자."""
+    s = str(s or "").translate(str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'}))
+    return " ".join(s.split()).lower()
+
+
+def known_quotes(queue: Path, today_id: str) -> set[str]:
+    """이미 다룬 근거 발췌 — 검토 등록부 + 이전 날짜 시맨틱 큐(오늘 제외)."""
+    known: set[str] = set()
+    if REGISTER.is_file():
+        for it in (yaml.safe_load(REGISTER.read_text(encoding="utf-8")) or {}).get("items") or []:
+            if isinstance(it, dict):
+                known.add(f"{it.get('kind', '')}|{_norm_quote(it.get('evidence_quote'))}")
+    for qp in sorted(queue.glob("*-S/proposals.yaml")):
+        if qp.parent.name >= today_id:   # 오늘·미래 묶음 제외(과거 재실행 시 미래 큐 미사용)
+            continue
+        try:
+            old = yaml.safe_load(qp.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError) as e:
+            print(f"[경고] 중복 판정에서 제외한 과거 묶음 {qp.parent.name}: {e}")
+            continue
+        if not isinstance(old, dict):
+            print(f"[경고] 중복 판정에서 제외한 과거 묶음 {qp.parent.name}: 형식 불일치")
+            continue
+        for k in SEM_KEYS:
+            v = old.get(k)
+            if not isinstance(v, list):                  # 문법상 유효하나 목록이 아닌 값은 건너뜀
+                continue
+            known.update(f"{k}|{_norm_quote(r.get('evidence_quote'))}" for r in v if isinstance(r, dict))
+    known = {q for q in known if not q.endswith("|")}
+    return known
+
+
+def drop_known_quotes(sem: dict, known: set[str]) -> tuple[dict, list[dict]]:
+    """발췌가 이미 다룬 것과 같은 제안을 뺀다(같은 묶음 안의 종류별 짝은 유지 — 한 변경 묶음)."""
+    out, dropped = dict(sem), []
+    for k in SEM_KEYS:
+        keep = []
+        for r in sem.get(k) or []:
+            if isinstance(r, dict) and f"{k}|{_norm_quote(r.get('evidence_quote'))}" in known:
+                dropped.append({"id": r.get("id"), "kind": k, "evidence_quote": r.get("evidence_quote")})
+            else:
+                keep.append(r)
+        out[k] = keep
+    return out, dropped
+
+
 def semantic_list_name(sem_id: str) -> str:
     """시맨틱 제안 목록 파일명 — Codex 검토 날짜 폴더(Drive 미러)에서 바로 열어 읽는 사본."""
     return f"semantic_proposals_{sem_id[:10]}.md"
@@ -178,14 +228,19 @@ def main() -> int:
     if sem_p.is_file():
         try:
             sem = yaml.safe_load(sem_p.read_text(encoding="utf-8")) or {}
+            sem, dropped = drop_known_quotes(sem, known_quotes(queue, f"{today}-S"))
+            if dropped:
+                print(f"[정보] 시맨틱 제안 중복 제외 {len(dropped)}건(등록부·이전 큐와 같은 근거 발췌)")
             counts = {k: len(sem.get(k) or []) for k in SEM_KEYS}
             n = sum(counts.values())
             if n:
                 dst = queue / f"{today}-S" / "proposals.yaml"
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(sem_p, dst)
+                dst.write_text(yaml.safe_dump({**sem, "dropped_duplicates": dropped}, allow_unicode=True,
+                                              sort_keys=False), encoding="utf-8")
                 item = {"id": f"{today}-S", "kind": "semantic", "count": n, "gate": "검토 대상(사전·온톨로지 후보 — 승인 후 반영)",
-                        "breakdown_ko": " · ".join(f"{SEM_KEYS[k]} {v}건" for k, v in counts.items() if v)}
+                        "breakdown_ko": " · ".join([f"{SEM_KEYS[k]} {v}건" for k, v in counts.items() if v]
+                                                   + ([f"중복 제외 {len(dropped)}건"] if dropped else []))}
                 write_semantic_list(sem, item, OPS)
                 results.append(item)
                 pending = [x for x in pending if x["id"] != item["id"]] + [{**item, "status": "승인 대기"}]

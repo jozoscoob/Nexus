@@ -23,14 +23,20 @@ import fetch_gain_reports as fetch  # noqa: E402
 import summarize_pdfs  # noqa: E402
 
 INDEX_PATH = Path("data/processed/unstructured_index_gain.csv")
+# 참고 카테고리(Commodities/…)는 별도 색인 — 검토 전까지 비정형 시계열(UNSTR)에 넣지 않는다(2026-12-09)
+COMMODITY_INDEX_PATH = Path("data/processed/unstructured_index_gain_commodities.csv")
 
 
-def merge_index(rows: list[dict]) -> int:
+def index_for(rel: str) -> Path:
+    return COMMODITY_INDEX_PATH if f"/GAIN/{fetch.COMMODITY_ROOT}/" in f"/{rel}" else INDEX_PATH
+
+
+def merge_index(rows: list[dict], index_path: Path = INDEX_PATH) -> int:
     """인덱스 CSV에 rows를 path 기준으로 병합(기존 행 보존·동일 path는 교체)."""
     existing: list[dict] = []
     fields: list[str] = list(rows[0].keys())
-    if INDEX_PATH.is_file():
-        with INDEX_PATH.open(encoding="utf-8-sig", newline="") as f:
+    if index_path.is_file():
+        with index_path.open(encoding="utf-8-sig", newline="") as f:
             reader = csv.DictReader(f)
             fields = list(reader.fieldnames or fields)
             existing = list(reader)
@@ -38,8 +44,8 @@ def merge_index(rows: list[dict]) -> int:
     for r in rows:
         by_path[r["path"]] = {k: r.get(k, "") for k in fields}
     merged = sorted(by_path.values(), key=lambda r: r["path"])
-    INDEX_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with INDEX_PATH.open("w", encoding="utf-8-sig", newline="") as f:
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    with index_path.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         w.writerows(merged)
@@ -55,7 +61,7 @@ def main() -> int:
         print("[완료] 후처리 대상 없음(신규 GAIN 보고서 없음)")
         return 0
     entities = summarize_pdfs._load_entities()
-    rows: list[dict] = []
+    rows: dict[Path, list[dict]] = {}
     done: list[str] = []
     for rel in targets:
         pdf = Path(rel)
@@ -67,12 +73,12 @@ def main() -> int:
         except Exception as e:   # 개별 파일 실패가 월별 작업 전체를 멈추지 않게 함
             print(f"  [오류] 요약 실패: {rel}: {e}")
             continue
-        rows.append(dict(summarize_pdfs._LAST_META))
+        rows.setdefault(index_for(rel), []).append(dict(summarize_pdfs._LAST_META))
         done.append(rel)
         print(f"  [요약] {'정상' if readable else '판독불가'} — {rel}")
-    if rows:
-        total = merge_index(rows)
-        print(f"[완료] 인덱스 병합 {len(rows)}건 → {INDEX_PATH.as_posix()} (총 {total}행)")
+    for path, part in rows.items():
+        total = merge_index(part, path)
+        print(f"[완료] 인덱스 병합 {len(part)}건 → {path.as_posix()} (총 {total}행)")
     if not explicit:
         state["pending_post"] = [r for r in targets if r not in done]
         fetch.save_state(state)

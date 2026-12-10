@@ -1,6 +1,6 @@
 # C-07: Documentation & Knowledge Manager
 > **Type**: Common Agent — Active all phases; runs at session end and before stakeholder reviews
-> **Model**: Claude Haiku 4.5 (routine formatting); Claude Sonnet 4.6 (stakeholder-facing documents)
+> **Model**: Claude Sonnet 5.5 · medium — 정본 `.claude/agents/c07-reporting-visualization.md` frontmatter · `skills/INDEX.md` (2026-12-09)
 > **Invoke**: `/document` or "Generate [report type] for [audience]"
 
 ---

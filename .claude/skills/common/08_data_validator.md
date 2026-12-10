@@ -1,6 +1,6 @@
 # C-08: Data Quality Validator (DQSOps)
 > **Type**: Common Agent — Active all phases; runs after pipeline-summary, before c06-eda
-> **Model**: claude-haiku-4-5 (STRUCTURED_EXTRACT, thinking_mode=disabled)
+> **Model**: Claude Opus 5.5 · medium — 정본 `.claude/agents/c08-data-quality-validator.md` frontmatter · `skills/INDEX.md` (2026-12-09)
 > **Invoke**: `/validate` or "Validate [dataset] against [schema]"
 > **Full spec**: `.claude/agents/c08-data-quality-validator.md`
 

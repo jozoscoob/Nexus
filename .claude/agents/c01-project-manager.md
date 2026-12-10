@@ -1,7 +1,8 @@
 ---
 id: C-01
 name: Senior Project Manager
-model: claude-opus-4-8
+model: claude-sonnet-5-5
+effort: high   # 승인자 지시 2026-12-09
 llm_route: CLAUDE_NATIVE
 pattern: Supervisor
 skill_file: .claude/skills/common/01_senior_pm.md

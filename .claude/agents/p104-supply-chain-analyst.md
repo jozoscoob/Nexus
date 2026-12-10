@@ -1,7 +1,8 @@
 ---
 id: P1-04
 name: Supply Chain & Logistics Analyst
-model: claude-sonnet-5
+model: claude-opus-5-5
+effort: high   # 승인자 지시 2026-12-09
 llm_route: REAL_TIME_RESEARCH
 pattern: Expert Pool
 skill_file: .claude/skills/phase1/04_supply_chain_analyst.md

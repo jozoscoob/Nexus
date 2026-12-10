@@ -18,7 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -34,7 +34,7 @@ KST = ZoneInfo(os.environ.get("TZ", "Asia/Seoul"))
 G1_PATTERNS = ("g1_variable_importance_*_ko.html", "g1_variable_importance_*_en.html",
                "g1_variable_importance_*_ko.md", "g1_daily_brief_*.html", "g1_alert_*.md")
 OPS_FILES = ("codex_verify_data_{d}.md", "codex_verify_semantic_{d}.md", "codex_verify_investigate_{d}.md",
-             "codex_proposals_{d}.md")
+             "codex_proposals_{d}.md", "change_log_{d}.md", "daily_email_{d}.html")
 
 
 def _rclone(*args: str) -> subprocess.CompletedProcess:
@@ -67,12 +67,23 @@ def _collect(day: str, extra: list[Path]) -> list[tuple[Path, str]]:
         return [(p, p.name) for p in sorted(rdir.glob("*.md"))] if rdir.is_dir() else []
     if CATEGORY == DOCS_CATEGORY:   # docs/operations/*_YYYY_MM_DD.md — 그날 작성한 운영 문서 사본
         y, m, d = day.split("-")
-        return [(p, p.name) for p in sorted((ROOT / "docs" / "operations").glob(f"*_{y}_{m}_{d}.md"))]
+        out = [(p, p.name) for p in sorted((ROOT / "docs" / "operations").glob(f"*_{y}_{m}_{d}.md"))]
+        # 메일 HTML 사본·변경 기록은 G1 보류와 무관하게 이 폴더로도 전달(승인자 지시 2026-12-09)
+        out += [(OPS / n, n) for n in (f"daily_email_{day}.html", f"change_log_{day}.md") if (OPS / n).is_file()]
+        return out
     """(원본 경로, Drive 파일명) — G1 원본은 이름 그대로, 날짜 없는 파일은 날짜를 붙여 보존."""
     out: list[tuple[Path, str]] = []
     for base in [PIPE, *extra]:
         for pat in G1_PATTERNS:
             out += [(p, p.name) for p in sorted(base.glob(pat)) if _kst_day(p) == day]
+    if day == datetime.now(KST).strftime("%Y-%m-%d"):   # 변경 기록 md는 메일보다 먼저 여기서 만든다
+        try:
+            import sys
+            sys.path.insert(0, str(ROOT / "scripts"))
+            from daily_email import write_change_log_md
+            write_change_log_md(date.fromisoformat(day))
+        except Exception as e:                       # noqa: BLE001 — 업로드는 계속
+            print(f"[경고] 변경 기록 md 생성 실패: {e}")
     for name in OPS_FILES:
         p = OPS / name.format(d=day)
         if p.is_file():

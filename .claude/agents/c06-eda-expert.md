@@ -1,11 +1,12 @@
 ---
 id: C-06
 name: EDA Expert — Data Integrity & Pre-Analysis Engine
-model: claude-sonnet-5
+model: claude-opus-5-5
+effort: medium   # 승인자 지시 2026-12-09
 llm_route: CLAUDE_NATIVE
-thinking_mode: enabled   # extended thinking (모델은 frontmatter 참조 — M-006: claude-sonnet-5)
+thinking_mode: enabled   # extended thinking (모델은 frontmatter 참조 — 2026-12-09: claude-opus-5-5 · effort medium)
 pattern: Expert Pool
-skill_file: .claude/skills/common/06_eda_expert.md
+skill_file: .claude/skills/common/06_eda_agent.md
 ---
 
 ## Role

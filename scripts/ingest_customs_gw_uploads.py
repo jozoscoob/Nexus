@@ -128,10 +128,26 @@ def _parse_file(path: Path, today: date) -> pd.DataFrame:
             vals = [pd.to_numeric(raw.iloc[r, c], errors="coerce") for c in range(1, 6)]
             if all(pd.isna(v) for v in vals):
                 continue
+            # C3(2026-12-09 승인): 무역수지는 원본 셀이 아니라 수출액−수입액으로 재계산한다.
+            #   원본 일부(11,843행 중 316행)가 부호가 뒤집혀 있었음. 원값은 value_reported에 보존(달라진 행만).
+            #   수출·수입이 모두 빈 달의 무역수지 0(통합본 미도래 월 템플릿)은 근거가 없어 적재하지 않는다.
+            reported = None
+            bal, exp_usd, imp_usd = vals[0], vals[1], vals[3]
+            if pd.notna(exp_usd) and pd.notna(imp_usd):
+                calc = float(exp_usd) - float(imp_usd)
+                if pd.isna(bal) or abs(float(bal) - calc) > 0.5:
+                    reported = None if pd.isna(bal) else float(bal)
+                    vals[0] = calc
+            elif pd.isna(exp_usd) and pd.isna(imp_usd) and pd.notna(bal) and float(bal) == 0.0:
+                vals[0] = float("nan")     # 수출·수입 칸이 비고 무역수지만 0 = 미도래 월 템플릿 값 — 적재하지 않음
             for metric, v in zip(_METRICS, vals):
                 if pd.isna(v):
                     continue
-                recs.append({"year": year, "month": month, "metric": metric, "value": float(v)})
+                rec = {"year": year, "month": month, "metric": metric, "value": float(v),
+                       "value_reported": float("nan")}
+                if metric == "BAL_USD" and reported is not None:
+                    rec["value_reported"] = reported
+                recs.append(rec)
     return pd.DataFrame(recs)
 
 
@@ -216,6 +232,8 @@ def run(today: date | None = None) -> pd.DataFrame:
         print(f"[정보] API 동반 파일 {len(api_files)}개 → 업로드본이 없는 (지표,월) {len(api_new):,}행 편입"
               f"(중복 {len(api) - len(api_new):,}행은 업로드본 우선)")
         out = pd.concat([out, api_new], ignore_index=True)
+    n_fix = int(out["value_reported"].notna().sum()) if "value_reported" in out.columns else 0
+    print(f"[정보] 무역수지 재계산(수출액−수입액): 원본과 다른 {n_fix:,}행 교정 — 원값은 value_reported 열에 보존")
     out["ingested_at"] = pd.Timestamp.now("UTC")
     out = attach_asof(out, source="CUSTOMS_")
     OUT.parent.mkdir(parents=True, exist_ok=True)

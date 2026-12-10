@@ -1,11 +1,13 @@
 ---
 id: C-04
 name: Document Intelligence & ML Infrastructure Engineer
-model: claude-sonnet-5
+model: gpt-6-luna   # 승인자 지시 2026-12-09 — OpenAI 모델: Claude Code가 아니라 Codex CLI(-m)로 실행
+effort: high
+provider: openai
 llm_route: STRUCTURED_EXTRACT
 thinking_mode: disabled
 pattern: Expert Pool
-config_file: src/pipeline/c-04_config.json
+config_file: none   # 구 경로 src/pipeline/c-04_config.json 미존재 — 이 파일이 정본(2026-12-09 정리)
 ---
 
 # System Role: Document Intelligence & ML Infrastructure Engineer (C-04)

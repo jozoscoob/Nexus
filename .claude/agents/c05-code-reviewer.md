@@ -1,7 +1,9 @@
 ---
 id: C-05
 name: Automated Code Reviewer — QA/QC Gatekeeper
-model: claude-haiku-4-5-20251001
+model: gpt-6.2-sol   # 승인자 지시 2026-12-09 — OpenAI 모델: Claude Code가 아니라 Codex CLI(-m)로 실행
+effort: high
+provider: openai
 llm_route: STRUCTURED_EXTRACT
 thinking_mode: disabled
 pattern: Expert Pool

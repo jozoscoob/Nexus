@@ -83,14 +83,11 @@ def stamp(value):
 
 
 def parser():
-    tree = ast.parse((ROOT / "scripts/daily_unstructured_digest.py").read_text(encoding="utf-8"))
-    nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef)
-             and n.name in {"_clean_desc", "_items_from_rss"}]
-    env = {"pd": types.SimpleNamespace(Timestamp=stamp, isna=lambda value: value is None), "date": date,
-           "DESC_CHARS": 400, "_TAG_RE": re.compile(r"<[^>]+>"), "re": re}
-    exec(compile(ast.Module(body=nodes, type_ignores=[]), "parser", "exec",
-                 flags=__future__.annotations.compiler_flag), env)
-    return env["_items_from_rss"]
+    """실제 다이제스트 파서를 그대로 쓴다 — 가짜 pandas로 함수만 떼어 실행하던 방식은
+    본문이 바뀔 때마다(시간대 상수 LOCAL_TZ 추가 등) 조용히 깨졌다(2026-12-09 원인 수정)."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import daily_unstructured_digest as dg
+    return dg._items_from_rss
 
 
 class FeedTests(unittest.TestCase):

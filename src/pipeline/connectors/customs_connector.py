@@ -362,6 +362,10 @@ def _fetch_customs_range(
     return _parse_items(fb_data)
 
 
+MEASURE_COLUMNS = ("import_cif_usd", "import_weight_kg", "export_fob_usd", "export_weight_kg",
+                   "trade_balance_usd")
+
+
 def _normalize_customs_df(all_rows: list[dict], source_tag: str) -> pd.DataFrame:
     """관세청 API rows → 정규화 DataFrame."""
     df = pd.DataFrame(all_rows)
@@ -471,6 +475,17 @@ def _normalize_customs_df(all_rows: list[dict], source_tag: str) -> pd.DataFrame
         )
         print(f"[정보] 집계행(hsCd='-') {int(agg_mask.sum())}건 — note='집계행'으로 표기 후 유지")
 
+    # C5(2026-12-09 승인): 금액·중량 5개 열을 숫자형으로 저장(XML 응답은 문자열로 들어옴).
+    #   쉼표 등 표기 문자는 제거하고, 숫자로 못 바꾼 값은 결측 처리하되 건수를 남긴다.
+    for col in MEASURE_COLUMNS:
+        if col in df.columns and not pd.api.types.is_numeric_dtype(df[col]):
+            raw = df[col]
+            num = pd.to_numeric(raw.astype(str).str.replace(",", "", regex=False).str.strip()
+                                .replace({"": None, "None": None, "nan": None}), errors="coerce")
+            lost = int((raw.notna() & raw.astype(str).str.strip().ne("") & num.isna()).sum())
+            if lost:
+                print(f"[경고] 관세청 {col}: 숫자 변환 불가 {lost}건 결측 처리")
+            df[col] = num
     return df
 
 

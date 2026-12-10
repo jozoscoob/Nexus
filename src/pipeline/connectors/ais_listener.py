@@ -78,13 +78,19 @@ class Tally:
             mm = self.seen[s]
             tankers = sum(1 for m in mm if 80 <= self.types.get(m, -1) <= 89)
             unknown = sum(1 for m in mm if m not in self.types)
+            # C6(2026-12-09 승인): 위치 메시지 0건이면 '통항 0'이 아니라 '관측 없음' — 선박 수는 결측(NaN).
+            #   메시지 수(POSITION_MSGS=0)는 그대로 남겨 관측 공백을 추적한다.
+            observed = self.msgs[s] > 0
+            note = ("박스 안 존재 기준(통과선 판정 아님) — 1단계" if observed
+                    else "위치 메시지 0건 — 관측 없음(선박 수 결측)")
             for code, val, unit in ((f"AIS_{s}_TANKERS_UNIQUE", tankers, "vessels/day"),
                                     (f"AIS_{s}_UNKNOWN_TYPE", unknown, "vessels/day"),
                                     (f"AIS_{s}_VESSELS_ALL", len(mm), "vessels/day"),
                                     (f"AIS_{s}_POSITION_MSGS", self.msgs[s], "messages/day")):
-                out.append({"price_date": pd.Timestamp(self.day), "indicator_code": code, "value": float(val),
-                            "unit": unit, "source_name": "AISSTREAM",
-                            "note": "박스 안 존재 기준(통과선 판정 아님) — 1단계"})
+                is_count = not code.endswith("_POSITION_MSGS")
+                value = float(val) if (observed or not is_count) else float("nan")
+                out.append({"price_date": pd.Timestamp(self.day), "indicator_code": code, "value": value,
+                            "unit": unit, "source_name": "AISSTREAM", "note": note})
         return out
 
     def flush_day(self) -> None:
@@ -94,7 +100,7 @@ class Tally:
         out = OUT_DIR / f"ais_strait_risk_{self.day.replace('-', '')}.parquet"
         df.to_parquet(out, index=False)
         print(f"[완료] AIS {self.day} — 해협 6곳 집계 → {out.name} "
-              f"(탱커 {', '.join(str(int(r['value'])) for r in self.rows() if r['indicator_code'].endswith('TANKERS_UNIQUE'))})",
+              f"(탱커 {', '.join('관측없음' if pd.isna(r['value']) else str(int(r['value'])) for r in self.rows() if r['indicator_code'].endswith('TANKERS_UNIQUE'))})",
               flush=True)
 
     def roll_if_needed(self) -> None:

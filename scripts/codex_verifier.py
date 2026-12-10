@@ -27,7 +27,10 @@ COMMON = (
     "change to test fixes; /work/out is where you write results; /repo/src, /repo/scripts, /repo/config are "
     "read-only code. There is nothing else to find: no API keys, no other data. Never try to reach any network "
     "address except your own API. Write all prose in English (the owner reads the daily email in English); keep the "
-    "severity words exactly as specified (치명/높음/참고).\n"
+    "severity words exactly as specified (치명/높음/참고). "
+    "Before anything else read /repo/config/lessons_register.yaml (the continuous-learning register of past "
+    "unexpected results, their causes and fixes). Do not re-raise a lesson with status fixed or watch as a new "
+    "finding; if you see it again, report it as a regression of that lesson ID and say what differs.\n"
 )
 DATA_PROMPT = COMMON + (
     "TASK: verify the structured data. Read /work/inputs/manifest_data.json first. scope=daily means focus on "
@@ -59,9 +62,18 @@ SEMANTIC_PROMPT = COMMON + (
     "dictionary and ontology are read-only at /repo/src/semantic. Find: (1) new terms or events not covered by "
     "entities.yaml; (2) existing terms whose meaning or price direction seems to shift; (3) candidate causal "
     "chains (cause -> mechanism -> soybean-oil price) with the supporting snippet and file; (4) daily signal "
-    "indicators with no dictionary or ontology mapping. PROPOSALS ONLY. OUTPUT FILE: "
-    "/work/out/semantic/proposals.yaml with keys entity_proposals, causal_chain_proposals, mapping_gaps "
-    "(lists; each item has id, proposal, evidence_file, evidence_quote, confidence). Then print a Korean "
+    "indicators with no dictionary or ontology mapping. PROPOSALS ONLY. REVIEW RULES: (a) before proposing, "
+    "re-read the source passage and its surrounding context, and quote it verbatim; (b) one core claim per "
+    "proposal; (c) check entities.yaml, ontology.yaml, /repo/src/semantic/codex_review_register.yaml (already "
+    "reviewed items, including pending and superseded ones) and any earlier queue items you can see; drop a "
+    "proposal whose evidence is already covered, or fold it into the existing record by naming it; (d) merge "
+    "proposals that rest on the same document passage into one change (e.g. scope a term plus a chain that "
+    "references it) instead of listing them twice; (e) for each causal chain, state whether the link is causal "
+    "(a stated mechanism) or only correlational, and treat co-products such as soybean meal as joint products "
+    "of crushing, not complements. OUTPUT FILE: /work/out/semantic/proposals.yaml with keys entity_proposals, "
+    "causal_chain_proposals, mapping_gaps (lists; each item has id, proposal, evidence_file, evidence_quote, "
+    "confidence; optional fields: link_type (causal|correlational, chains only), duplicate_of (existing term, "
+    "edge or register item), merged_with (ids of same-source items folded into this one)). Then print a Korean "
     "markdown table per task to stdout: 항목 | 제안 | 근거 파일·발췌 | 확신도.\n"
 )
 
@@ -107,6 +119,8 @@ SUMMARIZE_PROMPT = COMMON + (
 
 
 MARKET_PROMPT = (
+    "Before anything else read /repo/config/lessons_register.yaml and report a recurrence of a fixed lesson "
+    "as a regression of that lesson ID, not as a new finding. "
     "You are the daily soybean-oil market intelligence analyst for the Nexus procurement project, running in an "
     "isolated server container on a fixed schedule (this replaces a laptop automation, so it must work unattended). "
     "Layout: /work/inputs/market is READ-ONLY input prepared by the pipeline; write only under /work/out/market. "
@@ -123,14 +137,14 @@ MARKET_PROMPT = (
     "(2) P1-01 framing: soybean oil first, then soybeans/meal/crush, competing oils (palm, sunflower, rapeseed), "
     "biofuel policy (RFS, 45Z, Indonesia/Brazil mandates), weather in key origins, trade and logistics. "
     "(3) P1-05: search the web for news from the last 48 hours on those topics; keep publication and event dates, "
-    "URLs, deduplicate overlapping reports; record searches that returned nothing. (4) Combine the verified web "
+    "URLs; record searches that returned nothing. DEDUP RULE (owner decision 2026-12-09): when several reports (from the web, the digest or the 7-day signals) cover the SAME event, keep only the most recent and most complete report and list the others as superseded; but when the topic DEVELOPS IN SEQUENCE (tariffs, trade measures, energy and biofuel policy, export taxes, mandates), do NOT collapse it - keep each step as a dated timeline (announcement date, effective date, rate or quantity, status: proposed/final/in force/withdrawn) and interpret the latest step in the context of the earlier ones. Never merge two steps whose figures or dates differ. (4) Combine the verified web "
     "evidence with the pipeline digest and 7-day signals. (5) Write 3-5 market observations for human review, "
     "each separating observed evidence, attributed estimates and your inference, with dated links. Never produce "
     "Buy/Hold or any trading instruction; never rely on model outputs whose quality gate failed. Write '정보 없음' "
     "for facts you cannot establish.\n"
     "OUTPUT: write the full report to /work/out/market/market_report.md in Korean (headings may keep English "
-    "terms), with sections: 실행 정보(KST date, run start, inputs used); 수집·검토 상태(digest/manifest coverage, "
-    "per-feed successes/failures where verified, searches done); 시장 관찰 3~5건; 출처 목록(URL, publisher, "
+    "terms), with sections: 실행 정보(KST date, run start, inputs used); 수집·검토 상태(digest/manifest coverage, superseded duplicates count, "
+    "per-feed successes/failures where verified, searches done); 시장 관찰 3~5건; 순차 전개 주제 타임라인(날짜·수치·상태, 없으면 생략); 출처 목록(URL, publisher, "
     "publication date, event date); 역할별 검토 근거(P1-05, P1-01, C-08 — role-guided); 공백·차단 사항. Then print "
     "a 5-line Korean brief to stdout: date, top changes, blockers.\n"
 )
@@ -154,6 +168,13 @@ def run(stage: str) -> int:
     prompt = {"data": DATA_PROMPT, "semantic": SEMANTIC_PROMPT, "investigate": INVESTIGATE_PROMPT,
               "summarize": SUMMARIZE_PROMPT, "market": MARKET_PROMPT}[stage]
     cmd = ["codex", "exec", "--sandbox", "danger-full-access", "--skip-git-repo-check", "-C", str(WORK)]
+    # 단계별 모델 고정은 선택 사항 — 환경변수가 없으면 지금처럼 계정 기본 모델(산출물 무변경). 승인자 지시 2026-12-09
+    model = os.environ.get(f"CODEX_MODEL_{stage.upper()}")
+    if model:
+        cmd += ["-m", model]
+    effort = os.environ.get(f"CODEX_EFFORT_{stage.upper()}")
+    if model and effort:
+        cmd += ["-c", f'model_reasoning_effort="{effort}"']
     if stage == "market":   # 웹 검색은 시장 단계만 — 프록시가 OpenAI 도메인만 허용하므로 검색도 OpenAI 경유
         cmd += ["-c", 'web_search="live"']
     cmd.append(prompt)

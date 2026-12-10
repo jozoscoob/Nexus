@@ -7,28 +7,31 @@
 
 ## Agent Roster & Model Assignment
 
+> **모델·effort 정본 = 각 에이전트 frontmatter(`.claude/agents/*.md`) + 이 표**(승인자 지시 2026-12-09). 스킬 파일·가이드는 모델을 반복 기재하지 않고 여기를 가리킴. GPT 지정 역할(C-02·C-04·C-05)은 Codex CLI로 실행.
+
 ### Tier 0 — Common Agents (Active Across All Phases)
 
 | # | Agent | File | Primary Model | Secondary LLM | Core Purpose |
 |---|---|---|---|---|---|
-| C-01 | Senior PM | `common/01_senior_pm.md` | Claude Opus 4.8 | — | Orchestration, WSJF prioritization, Korean status reports |
-| C-02 | Market Research Specialist | `common/02_market_research.md` | Claude Opus 4.8 | Perplexity Pro | Real-time intelligence, NotebookLM hub |
-| C-03 | Data Scientist | `common/03_data_scientist.md` | Claude Opus 4.8 (thinking) | — | G1/G2/G3 model execution, statistical analysis |
-| C-04 | Document Intelligence & Infrastructure | `.claude/agents/c04-document-intelligence.md` | Claude Sonnet 5 | — | PDF/Excel ingestion (MinerU·opendataloader), local Docker pipelines (n8n), GitHub Actions |
-| C-05 | Code Reviewer (QA/QC) | `common/05_code_reviewer.md` | Claude Haiku 4.5 | — | Style/security/correctness gating (fast, deterministic) |
-| C-06 | EDA Agent | `common/06_eda_agent.md` | Claude Sonnet 5 | — (Gemini 배제, C-012) | Statistical profiling, anomaly flagging |
-| C-07 | Documentation & Knowledge Manager | `common/07_documentation_agent.md` | Claude Haiku 4.5 | — | MEMORY.md, reports, stakeholder docs |
-| C-08 | Data Quality Validator | `common/08_data_validator.md` | Claude Haiku 4.5 | — | DQSOps 5-dimension scoring, schema enforcement |
+| C-01 | Senior PM | `common/01_senior_pm.md` | Claude Sonnet 5.5 · high | — | Orchestration, WSJF prioritization, Korean status reports |
+| C-02 | Market Research Specialist | `common/02_market_research.md` | GPT-6 Luna (gpt-6-luna) · high | Perplexity Pro | Real-time intelligence, NotebookLM hub |
+| C-03 | Data Scientist | `common/03_data_scientist.md` | Claude Opus 5.5 · high | — | G1/G2/G3 model execution, statistical analysis |
+| C-04 | Document Intelligence & Infrastructure | `.claude/agents/c04-document-intelligence.md` | GPT-6 Luna (gpt-6-luna) · high | — | PDF/Excel ingestion (MinerU·opendataloader), local Docker pipelines (n8n), GitHub Actions |
+| C-05 | Code Reviewer (QA/QC) | `common/05_code_reviewer.md` | GPT-6.2 Sol (gpt-6.2-sol) · high | — | Style/security/correctness gating (fast, deterministic) |
+| C-06 | EDA Agent | `common/06_eda_agent.md` | Claude Opus 5.5 · medium | — (Gemini 배제, C-012) | Statistical profiling, anomaly flagging |
+| C-07 | Documentation & Knowledge Manager | `common/07_documentation_agent.md` | Claude Sonnet 5.5 · medium | — | MEMORY.md, reports, stakeholder docs |
+| C-08 | Data Quality Validator | `common/08_data_validator.md` | Claude Opus 5.5 · medium | — | DQSOps 5-dimension scoring, schema enforcement |
 
 ### Tier 1 — Phase 1: Foundation Agents
 
 | # | Agent | File | Primary Model | Secondary LLM | Core Purpose |
 |---|---|---|---|---|---|
-| P1-01 | Commodity Analyst | `phase1/01_commodity_analyst.md` | Claude Opus 4.8 | Perplexity Pro | Price fundamentals, supply/demand balance |
-| P1-02 | Geopolitical & Trade Risk Analyst | `phase1/02_geopolitical_analyst.md` | Claude Opus 4.8 | Perplexity Pro | Trade route risk, sanctions, conflict impact |
-| P1-03 | Agrometeorologist / Climate Specialist | `phase1/03_climate_specialist.md` | Claude Sonnet 5 | Perplexity Pro | ENSO, crop yield, AA protocols, agromet bulletins |
-| P1-04 | Supply Chain & Logistics Analyst | `phase1/04_supply_chain_analyst.md` | Claude Sonnet 5 | Perplexity Pro | BDI, CFR optimization, ABCD value chain, 3-month lead-time |
-| P1-05 | News & Sentiment Analyst | `phase1/05_news_sentiment.md` | Claude Sonnet 5 | — | FinBERT sentiment scoring, GDELT, GAIN report analysis |
+| P1-01 | Commodity Analyst | `phase1/01_commodity_analyst.md` | Claude Opus 5.5 · high | Perplexity Pro | Price fundamentals, supply/demand balance |
+| P1-02 | Geopolitical & Trade Risk Analyst | `phase1/02_geopolitical_analyst.md` | Claude Opus 5.5 · high | Perplexity Pro | Trade route risk, sanctions, conflict impact |
+| P1-03 | Agrometeorologist / Climate Specialist | `phase1/03_climate_specialist.md` | Claude Opus 5.5 · high | Perplexity Pro | ENSO, crop yield, AA protocols, agromet bulletins |
+| P1-04 | Supply Chain & Logistics Analyst | `phase1/04_supply_chain_analyst.md` | Claude Opus 5.5 · high | Perplexity Pro | BDI, CFR optimization, ABCD value chain, 3-month lead-time |
+| P1-06 | Semantic & Ontology Engineer | `.claude/agents/p106-semantic-ontology.md` | Claude Sonnet 5.5 · high | — | Dictionary/ontology, causal-edge validation |
+| P1-05 | News & Sentiment Analyst | `phase1/05_news_sentiment.md` | Claude Sonnet 5.5 · high | — | FinBERT sentiment scoring, GDELT, GAIN report analysis |
 
 ### Tier 2 — Phase 2: Modeling Agents
 
@@ -93,14 +96,14 @@
 ```
 Task Type                        → Best LLM
 ──────────────────────────────────────────────────────────
-Strategic reasoning / orchestration → Claude Opus 4.8
-Statistical modeling (thinking mode) → Claude Opus 4.8 (thinking)
-Analysis (EDA, supply chain, climate) → Claude Sonnet 5
-Code generation / pipelines         → Claude Sonnet 5
-Style check / deterministic gate    → Claude Haiku 4.5-20251001
-Real-time market research           → Perplexity Pro (sonar-pro)
-Large document analysis              → Claude Sonnet 5 (Gemini 배제 — C-012; P1-05/06 secondary=gemini-3.1-pro는 C-010 예외)
-PDF/Excel extraction                → C-04 (claude-sonnet-5)
+Domain analysis P1-01~04 / 통계(C-03)   → Claude Opus 5.5 · high
+EDA(C-06) / 데이터 품질(C-08)          → Claude Opus 5.5 · medium
+PM(C-01) / 뉴스(P1-05) / 온톨로지(P1-06) → Claude Sonnet 5.5 · high
+보고·시각화(C-07)                     → Claude Sonnet 5.5 · medium
+시장 조사(C-02) / 문서 추출(C-04)        → GPT-6 Luna (gpt-6-luna) · high — Codex CLI
+코드 리뷰(C-05)                       → GPT-6.2 Sol (gpt-6.2-sol) · high — Codex CLI
+Real-time market research 보조        → Perplexity (sonar-pro)
+(2026-12-09 승인자 지시 — Gemini 배제 유지)
 ```
 
 ---

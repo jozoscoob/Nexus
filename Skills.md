@@ -154,29 +154,4 @@ notebooklm_response = call_notebooklm_api(
 
 ### Agent Model Matrix
 
-| Agent | Routine | Escalate To | Trigger for Escalation |
-|---|---|---|---|
-| C-01 Senior PM | Sonnet 4.6 | — | Never needs Opus |
-| C-02 Market Research | Perplexity Pro | Gemini AI Pro | Document > 50 pages |
-| C-03 Data Scientist | Sonnet 4.6 | Opus 4.6 | G3 final synthesis; Monte Carlo variance > 20% |
-| C-04 Document Intelligence | Sonnet 4.6 | — | Code generation doesn't benefit from Opus |
-| C-05 Code Reviewer | Haiku 4.5 | Sonnet 4.6 | Security review; logic-level analysis |
-| C-06 EDA Agent | Sonnet 4.6 | Gemini AI Pro | Dataset > 1M rows |
-| C-07 Documentation | Haiku 4.5 | Sonnet 4.6 | Stakeholder-facing executive briefs |
-| C-08 Data Validator | Haiku 4.5 | — | Deterministic rules; Haiku is sufficient |
-| P1-01 Commodity Analyst | Opus 4.6 | — | High interpretive stakes from session start |
-| P1-02 Geopolitical Analyst | Opus 4.6 | Perplexity Pro | Real-time conflict/sanction events |
-| P1-03 Climate Specialist | Sonnet 4.6 | Perplexity Pro | ENSO phase change events |
-| P1-04 Supply Chain Analyst | Sonnet 4.6 | Perplexity Pro | BDI spike events |
-| P1-05 Pipeline Architect | Sonnet 4.6 | — | Code-heavy; Opus not needed |
-| P2-01 Risk Manager | Opus 4.6 | — | High-stakes financial quantification |
-| P2-02 FID Pricing Analyst | Opus 4.6 | — | Real-time regime detection is critical |
-| P2-03 S&OP Lead | Sonnet 4.6 | — | Communication + integration role |
-| P2-04 NLP Analyst | Sonnet 4.6 | — | Language tasks; Sonnet excels |
-| P2-05 Statistical Modeler | Sonnet 4.6 | — | Technical; R code generation |
-| P3-01 DSS Analyst | Opus 4.6 | — | Highest-stakes decision synthesis |
-| P3-02 Control Tower | Sonnet 4.6 | — | Operational monitoring |
-| P3-03 Procurement Negotiator | Opus 4.6 | Perplexity Pro | Strategic reasoning + market intel |
-| P3-04 Scenario Planner | Opus 4.6 | — | Complex probabilistic reasoning |
-| P3-05 Procurement Optimizer | Sonnet 4.6 | — | Deterministic LP/MIP; code-heavy |
-| P3-06 Executive Reporter | Sonnet 4.6 | Opus 4.6 | CEO/Board-level presentations |
+> 2026-12-09: 이 표(Opus/Sonnet 4.6 시기)는 폐기 — 모델·effort 정본은 `.claude/skills/INDEX.md`와 각 `.claude/agents/*.md` frontmatter. 옛 표는 git 이력에서 복원 가능.

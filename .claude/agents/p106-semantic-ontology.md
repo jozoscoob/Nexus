@@ -1,12 +1,13 @@
 ---
 id: P1-06
 name: Semantic & Ontology Engineer — Knowledge Graph Layer
-model: claude-sonnet-5
+model: claude-sonnet-5-5
+effort: high   # 승인자 지시 2026-12-09
 llm_route: STRUCTURED_EXTRACT
 thinking_mode: enabled          # High intensity (조정자 지정)
 temperature: 0.1
 pattern: Expert Pool
-skill_file: .claude/skills/phase1/06_semantic_ontology.md
+skill_file: none   # 별도 스킬 파일 없음 — 이 에이전트 파일 + p1-06_config.json이 정본(2026-12-09 정리)
 config_file: .claude/agents/p1-06_config.json
 ---
 

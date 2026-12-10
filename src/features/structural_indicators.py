@@ -168,6 +168,13 @@ def build(long: pd.DataFrame) -> pd.DataFrame:
         avail = kr.groupby("price_date")["available_at"].max()
         if "WORLD" in vol:
             world = vol.pop("WORLD")
+            # C8(2026-12-09): 통합본 WORLD 물량이 국가별 파일보다 먼저 끊기면 지표가 그 달에서 멈춘다 — 값은 그대로 두고 원인만 출력
+            w_last, c_last = world.dropna().index.max(), vol.dropna(how="all").index.max()
+            if pd.notna(w_last) and pd.notna(c_last) and c_last > w_last:
+                lag = (c_last.year - w_last.year) * 12 + c_last.month - w_last.month
+                print(f"[경고] 한국 조대두유 구조 지표가 {w_last:%Y-%m}에서 멈춤 — 관세청 GW 통합본(WORLD) 수입 물량이 "
+                      f"{w_last:%Y-%m}까지만 있고 국가별 파일은 {c_last:%Y-%m}까지 있음({lag}개월 차). "
+                      "통합본 갱신 업로드 시 다음 실행에서 자동 재산출")
             ok = world > 0
             idx = pd.date_range(vol.index.min(), vol.index.max(), freq="MS")
             # 한 달 한두 척 화물로 요동치지 않게 최근 12개월 물량 합으로 본다. 행 없는 원산지 = 그 달 수입 없음(A-086)

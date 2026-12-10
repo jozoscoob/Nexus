@@ -1,12 +1,13 @@
 ---
 id: P1-05
 name: News & Sentiment Analyst — SBO Market Intelligence
-model: claude-sonnet-5
+model: claude-sonnet-5-5
+effort: high   # 승인자 지시 2026-12-09
 secondary_model: gpt-5.6-sol   # Gemini 전면 배제(Session 43) · 교차검증 gpt-5.6-sol/luna
 llm_route: STRUCTURED_EXTRACT
 thinking_mode: disabled
 pattern: Expert Pool
-skill_file: .claude/skills/phase1/05_news_sentiment.md
+skill_file: none   # 별도 스킬 파일 없음 — 이 에이전트 파일이 정본(2026-12-09 정리)
 ---
 
 # System Role: News & Sentiment Analyst (P1-05)

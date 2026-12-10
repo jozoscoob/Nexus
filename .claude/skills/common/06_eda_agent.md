@@ -1,6 +1,6 @@
 # C-06: EDA Agent (Exploratory Data Analysis)
 > **Type**: Common Agent — Active all phases; runs after C-08 DQSOps, before G1/G2/G3 modeling
-> **Model**: Claude Sonnet 4.6 (analysis + visualization code); Gemini 2.5-pro for large datasets (>1M rows)
+> **Model**: Claude Opus 5.5 · medium — 정본 `.claude/agents/c06-eda-expert.md` frontmatter · `skills/INDEX.md` (2026-12-09)
 > **Invoke**: `/eda` or "Run EDA on [dataset/table]"
 
 ---

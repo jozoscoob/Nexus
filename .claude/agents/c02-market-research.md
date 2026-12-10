@@ -1,7 +1,9 @@
 ---
 id: C-02
 name: Market Research & Intelligence Specialist
-model: claude-opus-4-8
+model: gpt-6-luna   # 승인자 지시 2026-12-09 — OpenAI 모델: Claude Code가 아니라 Codex CLI(-m)로 실행
+effort: high
+provider: openai
 llm_route: REAL_TIME_RESEARCH (Perplexity sonar-pro)
 pattern: Expert Pool
 skill_file: .claude/skills/common/02_market_research.md
