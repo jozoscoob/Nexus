@@ -54,6 +54,7 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
     "codex_summarize": ([[PY, "scripts/codex_prepare.py", "summarize"], [PY, "scripts/codex_remote.py", "summarize"],
                          [PY, "scripts/codex_review_log.py", "summarize"]], False),
     # USDA FAS GAIN 월간 수집(승인자 지시 2026-12-07) — Biofuels·Oilseeds 신규 보고서 수집→요약→판독→시계열,
+    #   + 참고 카테고리(Commodities/ — 2026-12-09, docs/operations/gain_commodities_2026_12_09.md) 기본 범위 all
     # 이어서 Codex 요약 단계(신규 PDF만). 매월 첫 영업일 08:00 KST(n8n nexus_gain_monthly)
     "gain_monthly": ([[PY, "scripts/fetch_gain_reports.py"], [PY, "scripts/gain_postprocess.py"],
                       [PY, "scripts/ingest_gain_pdf.py", "--incremental"],
@@ -138,6 +139,16 @@ def _tail(out: str) -> str:
     return out[-TAIL_CHARS:]
 
 
+def _total_failures() -> list[str]:
+    """오늘 커넥터 상태 파일(src/pipeline/run_status.py)에서 전량 실패로 표시된 커넥터 목록."""
+    p = Path(REPO) / "reports" / "ops" / f"connector_status_{time.strftime('%Y-%m-%d')}.json"
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    return sorted(k for k, v in data.items() if isinstance(v, dict) and v.get("total_failure"))
+
+
 def run_job(name: str) -> tuple[int, dict]:
     steps, stop_on_fail = JOBS[name]
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -157,6 +168,8 @@ def run_job(name: str) -> tuple[int, dict]:
     status = 500 if failed and stop_on_fail else 200
     body = {"job": name, "failed": failed, "log": str(log_path), "steps": results,
             "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    if name.startswith("collect"):
+        body["total_failures"] = _total_failures()   # C9: 전량 실패 커넥터(종료 코드 0이어도) — 상태·메일 노출용
     # 실행 결과를 로그 옆 JSON으로 남김 — 실행 보고서(run_report)가 단계별 성패·소요 시간을 읽음
     log_path.with_suffix(".json").write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
     return status, body

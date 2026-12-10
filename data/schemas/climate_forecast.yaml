@@ -73,6 +73,11 @@ columns:
     dtype: datetime64[ns]
     nullable: true
     description: "발행일"
+
+  - name: release_time_estimated
+    dtype: bool
+    nullable: false
+    description: "release_time이 규칙 추정이면 true, 원천 실측 게시일(ALFRED 등)이면 false (2026-12-09 C2 대안)"
   - name: available_at
     dtype: datetime64[ns]
     nullable: false

@@ -1,11 +1,12 @@
 ---
 id: C-08
 name: Data Quality Validator — DQSOps Automated Gatekeeper
-model: claude-haiku-4-5-20251001
+model: claude-opus-5-5
+effort: medium   # 승인자 지시 2026-12-09
 llm_route: STRUCTURED_EXTRACT
 thinking_mode: disabled
 pattern: Expert Pool
-skill_file: .claude/skills/common/08_dq_validator.md
+skill_file: .claude/skills/common/08_data_validator.md
 ---
 
 ## Role

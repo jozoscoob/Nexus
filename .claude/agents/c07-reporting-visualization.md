@@ -1,7 +1,8 @@
 ---
 id: C-07
 name: Reporting & Visualization — Decision Delivery Layer
-model: claude-sonnet-5
+model: claude-sonnet-5-5
+effort: medium   # 승인자 지시 2026-12-09
 llm_route: CLAUDE_NATIVE
 thinking_mode: disabled
 pattern: Expert Pool

@@ -1,0 +1,71 @@
+# 지속 학습 등록부(승인자 지시 2026-12-09) — 예상 밖 결과의 원인·조치를 기계 판독 형식으로 보관.
+# 읽는 곳: ①scripts/lessons_check.py(매일 새 결과 대조 → 메일 5부) ②Codex 실행 시작(공통 지시문이 /repo/config/lessons_register.yaml을 먼저 읽게 함)
+#          ③Claude 세션 시작(CLAUDE.md §BOOT). 서술형 기록은 docs/memory_archive/YYYY-MM.md.
+# trigger: step_failed | collector_empty | source_down | gate_surprise | codex_disagree | g1_rank_jump | forecast_miss
+# match: null이면 기록 전용(자동 대조 안 함). 같은 trigger의 새 사건에서 key(작업·원천·변수 이름)와 pattern(오류·설명 정규식, 선택)이 모두 맞으면 '알려진 사건'
+# status: fixed(조치 완료 — 재발 시 회귀로 보고) | watch(원인 파악·근본 조치 대기) | open(원인 미확정)
+lessons:
+- id: L-001
+  first_seen: 2026-12-09
+  trigger: step_failed
+  match: {key: quality, pattern: 'test_rss_transport|test_daily_digest_rss'}
+  cause: 테스트가 실제 Scrapy 전송(프로세스당 1회만 실행 가능)을 httpx 가짜 응답으로 우회하지 못했고, 파서를 가짜 pandas로 떼어 실행해 시간대 상수 추가 같은 본문 변경에 조용히 깨짐
+  fix: 실제 다이제스트 파서를 그대로 쓰고 fetch_feeds를 가짜 응답으로 바꾸는 fixture 추가(서버 22건 통과)
+  status: fixed
+  refs: [tests/test_rss_transport.py, tests/test_daily_digest_rss.py]
+- id: L-002
+  first_seen: 2026-11-23
+  trigger: gate_surprise
+  match: null   # 기록 전용 — 이 사건을 내는 판정 지점이 아직 없어 자동 대조하지 않음(전부 일치 오판 방지)
+  cause: FRED H.10 환율은 매주 월요일 16:15 ET(화요일 06:15 KST)에 한 주치를 게시 — 06:00 실행이 15분 앞서 최대 약 1주 지연
+  fix: 실행을 06:30 KST로 이동, ECB 기준환율 일별 폴백(FX_ECB_*) 추가, 1영업일 초과 시 메일 경고
+  status: fixed
+  refs: [src/pipeline/connectors/economic_connector.py, scripts/daily_email.py]
+- id: L-003
+  first_seen: 2026-12-09
+  trigger: step_failed
+  match: {key: drive_upload, pattern: 'TimeoutExpired|timed out'}
+  cause: rclone 볼트 동기화가 시간 제한을 넘김(파일 수 증가)
+  fix: 미정 — 볼트 동기화 분리 또는 제한 상향 검토
+  status: watch
+  refs: [scripts/drive_upload.py]
+- id: L-004
+  first_seen: 2026-12-03
+  trigger: source_down
+  match: {key: fenixservices.fao.org}
+  cause: FAOSTAT API 서버 장애(5xx) 지속 — 코드 문제 아님
+  fix: 마지막 정상 데이터 유지, 회로 차단기로 당일 재호출 중단. 대체 원천 미정
+  status: watch
+  refs: [src/pipeline/http_limits.py]
+- id: L-005
+  first_seen: 2026-12-07
+  trigger: source_down
+  match: {key: apis.datos.gob.ar}
+  cause: 아르헨티나 INDEC 계열 API 응답 실패 — 시리즈 폐기 가능성
+  fix: PSD가 같은 수치를 커버 — 정보로 강등 검토
+  status: watch
+  refs: []
+- id: L-006
+  first_seen: 2026-12-09
+  trigger: codex_disagree
+  match: null   # 기록 전용 — 이 사건을 내는 판정 지점이 아직 없어 자동 대조하지 않음(전부 일치 오판 방지)
+  cause: Codex가 문제를 지적했으나 수정 파일을 쓰지 않음 — 불일치가 아니라 미적용
+  fix: 메일에서 '미적용'으로 분류, 코드 수정 대상으로 처리
+  status: fixed
+  refs: [scripts/codex_gate.py]
+- id: L-007
+  first_seen: 2026-08-28
+  trigger: step_failed
+  match: {key: mart_build, pattern: '값 ?충돌|value conflict|RuntimeError'}
+  cause: 한 수집기가 같은 날짜에 한 코드로 여러 값을 냄(경보·쿼리별 행) — 마트 값충돌 게이트가 정당하게 차단
+  fix: 원천에서 일 단위 1행으로 집계(최대 심각도·합산)하고 내역은 note에 보존
+  status: fixed
+  refs: [docs/memory_archive/2026-08.md]
+- id: L-008
+  first_seen: 2026-12-09
+  trigger: collector_empty
+  match: null   # 기록 전용 — 이 사건을 내는 판정 지점이 아직 없어 자동 대조하지 않음(전부 일치 오판 방지)
+  cause: 종료 코드는 0이지만 원천 전부가 실패하거나 비어 있음
+  fix: 상태·메일에 표시하고 파이프라인은 계속(C9 결정). 같은 수집기가 3일 연속이면 원인 조사
+  status: watch
+  refs: [src/pipeline/run_status.py]

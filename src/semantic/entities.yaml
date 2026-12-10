@@ -384,7 +384,20 @@ agriculture_and_agrometeorology:
   synonyms:
   - warm phase
   definition: ENSO의 온난 위상이다.
-  interpretation_rules: 원산지별 강수·기온 영향이 다르므로 일반화하지 않는다.
+  interpretation_rules: 원산지별 강수·기온 영향이 다르므로 일반화하지 않는다. 영향은 지역과 작물 생육 단계(파종·생육·수확)별로 따로 기록하고, 같은 보고서 안에서도 지역마다 부호가 다를 수 있다. 가격 압력의 방향은 지역별 효과를 합친 순공급 효과를 추정한 뒤에만 부여한다.
+  effect_by_region_stage:   # 2026-12-09 승인 반영(Codex 2026-12-08-S SEM-SHIFT-03) — 후보 해석, 검증 아님
+  - region: 'Brazil (전국)'
+    crop_stage: 대두 파종기
+    effect: '초기 강우로 토양수분이 충분해 파종이 전년보다 빠름(10월 16일 기준 약 27%, 전년 24.8%) — 공급에 우호적'
+  - region: 'Rio Grande do Sul (TERM-204)'
+    crop_stage: 대두 파종기
+    effect: '지속 강우로 파종이 늦어짐. 호우 경보로 재파종 위험이 제기됨 — 공급에 불리'
+  effect_evidence:
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/10/Summary/_monthly_bullets.md'
+    locator: '## Brazil — Oilseeds and Products Update (BR2026-0045, 2026-10-22) [P1-03 기후] p.5–6'
+    exact_quote: '반면 RS주는 지속 강우로 파종이 늦어졌고'
+    note: '같은 문장 앞부분은 엘니뇨 초기 강우로 전국 파종이 전년보다 빠르다고 적음. 전국과 RS의 효과가 반대라 단일 방향을 부여하지 않음'
   impact_target: Yield
   price_direction: CONTEXT
   unit_range: phase
@@ -395,6 +408,7 @@ agriculture_and_agrometeorology:
   source_code: GH-README,GH-P103
   status: active
   owner_agent: P1-06
+  review_note: '2026-12-09 승인 반영(SEM-SHIFT-03) — 지역·생육 단계별 효과 필드 추가, price_direction CONTEXT 유지'
 - term_id: TERM-019
   canonical: La Niña
   canonical_ko: 라니냐
@@ -417,6 +431,38 @@ agriculture_and_agrometeorology:
   source_code: GH-README,GH-P103
   status: active
   owner_agent: P1-06
+- term_id: TERM-263
+  canonical: 'Positive Indian Ocean Dipole'
+  canonical_ko: '양(+)의 인도양 쌍극자'
+  class: ClimatePattern
+  category: 농업·농기상
+  subcategory: 기후지수
+  abbr: 'IOD+'
+  synonyms:
+  - 'positive IOD'
+  - 'IOD positive phase'
+  definition: '인도양 서부가 동부보다 따뜻해지는 기후 위상으로 ENSO(TERM-018·019)와 별개의 기후 동인임. 인도네시아 팜 재배 지역(리아우 TERM-213·중부칼리만탄 TERM-214 등)의 강수 부족과 연결됨.'
+  interpretation_rules: '지속 기간은 예보(발표 기관·발표일 vintage)로만 기록하고 관측 사실로 쓰지 않는다. 엘니뇨와 동시 발생하면 두 효과를 합산하지 말고 출처가 구분한 경우에만 따로 귀속한다. 대두유 가격 방향은 팜유 공급 경로를 거쳐야 하므로 직접 부여하지 않는다.'
+  forecast_attributes:
+    issuer: 'BMKG(인도네시아 기상청)'
+    forecast_horizon: '양(+)의 IOD 2026년 말까지 지속 전망(엘니뇨는 2027년 초까지)'
+    vintage: 'GAIN ID2026-0048 발행일 2026-12-03 기준'
+  impact_target: Yield
+  price_direction: CONTEXT
+  unit_range: phase
+  alert_criteria: 'DMI(쌍극자 지수) 양의 문턱 초과 · 기관 예보 발표'
+  priority: C
+  ambiguity_risk: 중
+  relations: AFFECTS
+  source_code: CODEX-REVIEW-2026-12-08
+  status: candidate
+  owner_agent: P1-06
+  evidence:
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/12/Summary/_monthly_bullets.md'
+    locator: '## Indonesia — Oilseeds and Products Update (ID2026-0048, 2026-12-03) [P1-03 기후] p.2, p.5'
+    exact_quote: 'BMKG는 엘니뇨가 2027년 초까지, 양(+)의 IOD가 2026년 말까지 이어진다고 봄.'
+  approval: '승인자 승인 2026-12-09(Codex 제안 2026-12-08-S SEM-ENT-03)'
 - term_id: TERM-020
   canonical: Standardized Precipitation Index
   canonical_ko: 표준강수지수
@@ -1463,7 +1509,9 @@ energy_and_biofuel:
   synonyms:
   - biofuel blending mandate
   definition: 경유 등에 바이오디젤을 일정 비율 혼합하도록 요구하는 정책이다.
-  interpretation_rules: 표기 Bxx의 기준·시행일·적용지역을 함께 저장한다.
+  interpretation_rules: 표기 Bxx의 기준·시행일·적용지역을 함께 저장한다. 의무는 관할(국가·지역) × 최종 용도(도로용·산업용 등) × 시행 단계(발표일·시행일·전면 적용 시점)로 나눠 기록하고, 같은 국가라도 용도별 혼합률이 다르면 별도 행으로 둔다. 원료 수요 증가분은 단계별 시행일 이후에만 반영하고, 대두유 가격 방향(UP)은 해당 관할의 원료가 대두유이거나 대체 수요 경로가 확인될 때만 적용한다.
+  scope_dimensions: [jurisdiction, end_use, phase_effective_from]   # 2026-12-09 승인 반영(SEM-SHIFT-02)
+  scoped_instances: [TERM-252, TERM-253, TERM-264]   # 인도네시아 B50 · 말레이시아 단계 상향 · 브라질 국내 조달 한정
   impact_target: Industrial Demand
   price_direction: UP
   unit_range: '%'
@@ -1474,6 +1522,7 @@ energy_and_biofuel:
   source_code: GH-README,GH-P105
   status: active
   owner_agent: P1-06
+  review_note: '2026-12-09 승인 반영(SEM-SHIFT-02) — 관할·용도·시행 단계별 기록 규칙 추가, price_direction 유지'
 - term_id: TERM-069
   canonical: B20
   canonical_ko: 바이오디젤 20% 혼합
@@ -1590,8 +1639,20 @@ energy_and_biofuel:
   synonyms:
   - 'Malaysia B15'
   - 'B15 biodiesel mandate (Malaysia)'
-  definition: '말레이시아 반도 지역의 B15 바이오디젤 혼합 의무로 2026년 6월부터 단계 시행됨. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
-  interpretation_rules: '팜유 산업용 내수 증가 신호로 쓴다. MPOB는 수출 가용분에 큰 영향이 없다고 평가하므로(GAIN MY2026-0012 p.11) 수출 감소를 단정하지 않는다.'
+  definition: '말레이시아 반도 지역 도로용 바이오디젤 혼합 의무를 B10에서 B12를 거쳐 B15로 올리는 단계 상향으로 2026년 6월 1일부터 시행 중임. 산업용은 B7을 유지함. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
+  interpretation_rules: '팜유 산업용 내수 증가 신호로 쓴다. MPOB는 수출 가용분에 큰 영향이 없다고 평가하므로(GAIN MY2026-0012 p.11) 수출 감소를 단정하지 않는다. 단계별 추가 수요 시점이 다르므로 B12와 B15를 한 시점으로 합치지 않는다. 산업용 B7은 도로용 단계와 별도로 유지된 의무라 수요 증가분에 넣지 않는다. 2026-07 Oilseeds Update는 6월 1일을 B15 시행 시작으로, 2026-11 Biofuels Annual은 B10→B12→B15 단계 상향의 시작으로 서술함 — 단계별 정확한 시행일은 원문(관보) 확인 전까지 미확정으로 둔다.'
+  phases:   # 2026-12-09 승인 반영(SEM-SHIFT-02) — 지역·용도·시행 단계 분리
+  - {level: B10, region: '반도(Peninsular)', end_use: 도로용, status: 종전 수준}
+  - {level: B12, region: '반도(Peninsular)', end_use: 도로용, effective_from: '2026-06-01(단계 상향 개시)', est_added_biodiesel_demand: '연 약 130천 톤(MPOB 추정, B10→B12)'}
+  - {level: B15, region: '반도(Peninsular)', end_use: 도로용, effective_from: '미기재(단계 시행 — 전면 효과 2027년)', est_added_biodiesel_demand: '추가 204천 톤(MPOB 추정, B12→B15)'}
+  - {level: B7, region: 말레이시아, end_use: 산업용, status: 유지}
+  evidence:
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Biofuels/2026/11/Summary/_monthly_bullets.md'
+    locator: '## Malaysia — Biofuels Annual (MY2026-0012, 2026-11-20) [P1-01 거시·정책] p.6'
+    exact_quote: '말레이시아는 2026년 6월 1일부터 반도 지역 도로용 바이오디젤 의무를 B10에서 B12를 거쳐 B15로 단계 상향하고 있음.'
+    note: '같은 항목에 산업용 B7 유지 명시. 단계별 수요 추정(130천 톤·204천 톤)과 2027년 전면 효과는 다음 항목(p.6–7)'
+  review_note: '2026-12-09 승인 반영(SEM-SHIFT-02) — 단계·용도 분리, status candidate 유지'
   impact_target: Industrial Demand
   price_direction: CONTEXT
   unit_range: '15%'
@@ -1624,6 +1685,81 @@ energy_and_biofuel:
   source_code: 'GAIN BR2026-0034 p.23 (data/raw/USDA/FAS/GAIN/Biofuels/2026/09/26.09_Brazil_Biofuels Annual.pdf)'
   status: candidate
   owner_agent: P1-06
+- term_id: TERM-260
+  canonical: 'Canada Clean Fuel Regulations Credit-Multiplier Amendment (proposed)'
+  canonical_ko: '캐나다 청정연료규정(CFR) 크레딧 승수 개정안(제안)'
+  class: PolicyEvent
+  category: 에너지·바이오연료
+  subcategory: 바이오연료 정책
+  abbr: 'CA_CFR_MULT'
+  synonyms:
+  - 'Clean Fuel Regulations amendments'
+  - 'CFR credit multiplier'
+  definition: '캐나다 환경기후변화부(ECCC)가 2026년 10월 25일 발표한 청정연료규정 개정안. 북미산 원료로 캐나다에서 생산한 저탄소 연료에만 크레딧 승수를 부여함. 제안 단계이며 확정·시행 전임.'
+  interpretation_rules: '발표일(2026-10-25)·관보 게재일(Canada Gazette I, 2026-10-31)·의견 수렴 마감일(2027-01-14)·확정일(Canada Gazette II, 미정)을 분리한다. 승수는 연료 종류·생산지·원료 원산지 세 조건을 모두 충족할 때만 적용된다. 확정 전에는 원료 수요 신호로 쓰지 않으며, 대두유 수요 경로(인과 사슬)는 별도 검토 대상으로 남긴다.'
+  policy_attributes:
+    multipliers_by_fuel: {SAF: 1.8, renewable_diesel: 1.5, biodiesel_and_coprocessed_diesel: 1.4, ethanol: 1.3}
+    production_location: 캐나다
+    feedstock_origin: 북미산
+    exemption: '뉴펀들랜드·래브라도 생산분은 북미산 원료 요건 면제'
+    consultation_deadline: '2027-01-14(75일 의견 수렴)'
+    proposed_retroactivity: '2026-01-01 소급 적용 제안'
+    status: 제안(Canada Gazette I 게재)
+  impact_target: Industrial Demand
+  price_direction: CONTEXT
+  unit_range: '승수(배)'
+  alert_criteria: 'Canada Gazette II 확정 게재·승수 또는 원산지 요건 변경'
+  priority: B
+  ambiguity_risk: 중
+  relations: REGULATES
+  source_code: CODEX-REVIEW-2026-12-08
+  status: candidate
+  owner_agent: P1-06
+  evidence:
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Biofuels/2026/11/Summary/26.11_Canada_Proposes Changes to the Clean Fuel Regulation.md'
+    locator: 'GAIN CA2026-0038 (2026-11-09) Report Highlights'
+    exact_quote: 'On October 25, Environment and Climate Change Canada (ECCC) announced proposed amendments to the Clean Fuel Regulations (CFR)'
+    note: '원문은 "amendments to" 뒤에서 줄바꿈됨(공백으로 연결). 같은 단락에 75일 의견 수렴(2027-01-14 마감) 명시'
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Biofuels/2026/11/Summary/_monthly_bullets.md'
+    locator: '## Canada — Canada Proposes Changes to the Clean Fuel Regulation (CA2026-0038) [P1-01 거시·정책] p.2 · [P1-04 공급망] p.3'
+    exact_quote: '북미산 원료로 캐나다에서 생산한 저탄소 연료에만 크레딧 승수를 주며'
+    note: '같은 항목에 연료별 승수(SAF 1.8·재생디젤 1.5·바이오디젤·공동처리 경유 1.4·에탄올 1.3)와 2026-01-01 소급 적용, p.3 항목에 뉴펀들랜드·래브라도 면제 명시'
+  approval: '승인자 승인 2026-12-09(Codex 제안 2026-12-08-S SEM-ENT-01 — 같은 원천의 인과 제안은 승인 대기)'
+- term_id: TERM-264
+  canonical: 'Brazil CNPE Domestic Sourcing Restriction for Mandated Biodiesel'
+  canonical_ko: '브라질 의무 혼합용 바이오디젤 국내 조달 한정(CNPE 결의)'
+  class: Regulation
+  category: 에너지·바이오연료
+  subcategory: 바이오연료 정책
+  abbr: 'BR_BD_DOMESTIC'
+  synonyms:
+  - 'CNPE July 14 resolution'
+  - 'Brazil biodiesel import exclusion'
+  definition: '브라질 국가에너지정책위원회(CNPE)가 7월 14일 결의로 의무 혼합용 바이오디젤을 ANP 허가 생산자 물량으로 한정한 조치(GAIN BR2026-0034, 2026-09-02 발행 기준). 종전 Resolution 962/2023은 수입산을 20%까지 허용했음.'
+  interpretation_rules: '혼합률 변경(TERM-068 브라질 단계, CE-023)과 별개의 조달 원산지 규정으로 기록한다. 공급 자격(ANP 허가 생산자)과 종전 수입 허용 한도(20%)를 함께 저장하고, 대두유 수요 경로(인과 사슬)는 별도 검토 대상으로 남긴다.'
+  policy_attributes:
+    authorized_suppliers: 'ANP(브라질 석유청) 허가 생산자'
+    prior_import_allowance: 'Resolution 962/2023 — 수입산 최대 20% 허용'
+    decision_date: '7월 14일 CNPE 결의(보고서 기준 2026년)'
+  impact_target: Industrial Demand
+  price_direction: CONTEXT
+  unit_range: '규정(조달 자격)'
+  alert_criteria: '수입 허용 재개·한도 변경 결의'
+  priority: B
+  ambiguity_risk: 중
+  relations: REGULATES
+  source_code: CODEX-REVIEW-2026-12-08
+  status: candidate
+  owner_agent: P1-06
+  evidence:
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Biofuels/2026/09/Summary/_monthly_bullets.md'
+    locator: '## Brazil — Biofuels Annual (BR2026-0034, 2026-09-02) [P1-02 지정학] p.21, p.29'
+    exact_quote: 'CNPE는 7월 14일 결의로 의무 혼합용 바이오디젤을 ANP 허가 생산자 물량으로 한정해 수입산을 사실상 배제함.'
+    note: '같은 항목에 종전 Resolution 962/2023의 수입산 20% 허용 명시'
+  approval: '승인자 승인 2026-12-09(Codex 제안 2026-12-08-S SEM-ENT-05 — 같은 원천의 인과 제안은 승인 대기)'
 geopolitics_and_security:
 - term_id: TERM-073
   canonical: Geopolitical Risk Index
@@ -1939,8 +2075,33 @@ geopolitics_and_security:
   abbr: 'AR_D423'
   synonyms:
   - 'Decreto 423/2026'
-  definition: '2026년 6월 3일 아르헨티나 정부가 바이오디젤 수출세를 2%p 내려 21%로 정한 시행령임. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
-  interpretation_rules: '수출세 인하 방향의 사건이므로 CE-003(인상 → 상승)의 역방향 작동 신호로만 기록한다. 곡물·유지 수출세 단계 인하 일정은 관보 원문으로 확인한 뒤 반영한다.'
+  definition: '2026년 6월 3일 아르헨티나 정부가 바이오디젤 수출세를 2%p 내려 21%로 정하고, 대두유·대두 수출세의 2027년 1월 이후 월별 인하 경로를 정한 시행령임. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
+  interpretation_rules: '수출세 인하 방향의 사건이므로 CE-003(인상 → 상승)의 역방향 작동 신호로 기록한다. 아래 components의 세 구성요소(바이오디젤 수출세·현행 대두유 수출세·예정된 대두유 수출세 인하)를 섞지 않는다. 발표일(시행령 2026-06-03)과 각 세율의 시행일을 분리하고, 예정 인하는 해당 시행일이 지난 단계만 사실로 쓴다. 예정 인하의 가격 경로는 후보 인과 사슬 CE-026에서 다룬다. 관보 원문 확인 전까지 단계 일정은 GAIN 서술 기준임.'
+  components:   # 2026-12-09 승인 반영(SEM-SHIFT-04·SEM-CHAIN-02 통합 — 같은 원천)
+  - component: 바이오디젤 수출세
+    rate: '21%(2%p 인하)'
+    announced: '2026-06-03(Decree 423/2026)'
+    effective_from: '2026-06-05(CE-003 근거 문서 기준 발효일 — GAIN 원문은 시행령일만 기재)'
+    status: 시행 중
+  - component: 대두유 수출세(현행)
+    rate: '22.5%'
+    effective_from: '2026-07 기준 세율(시행령은 대두·부산물 세율을 바꾸지 않음)'
+    status: 시행 중
+  - component: 대두유 수출세 예정 인하
+    schedule:
+    - {rate: '22.5%', as_of: '2026-07', status: 현행}
+    - {path: '2027-01부터 월별 인하', status: 예정}
+    - {rate: '19.5%', effective_by: '2027-12', status: 예정}
+    - {rate: '14.0%', effective_by: '2028-12', status: 예정}
+    announced: '2026-06-03(Decree 423/2026)'
+    price_direction_note: '각 단계 시행 이후 아르헨티나 FOB 대두유 하락 압력 후보(CE-026) — 선판매·원곡 수출 경쟁에 따라 크기와 시점이 달라짐'
+  evidence:
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Biofuels/2026/08/Summary/_monthly_bullets.md'
+    locator: '## Argentina — Biofuels Annual (AR2026-0013, 2026-08-20) [P1-02 지정학] p.14–15'
+    exact_quote: '대두유 수출세가 22.5%(2026년 7월)에서 19.5%(2027년 12월), 14.0%(2028년 12월)로'
+    note: '같은 항목 앞부분에 바이오디젤 수출세 21%(2%p 인하)와 대두·부산물 수출세 유지, 2027년 1월부터 월별 인하 경로 적용 명시'
+  review_note: '2026-12-09 승인 반영(SEM-SHIFT-04) — 구성요소·시행일 분리, status candidate 유지'
   impact_target: Export Supply/Price
   price_direction: CONTEXT
   unit_range: '% (수출세율)'
@@ -1982,8 +2143,20 @@ geopolitics_and_security:
   synonyms:
   - 'Danantara Sumberdaya Indonesia'
   - 'DSI export verification'
-  definition: '국영 DSI를 팜유 등 주요 품목의 수출 검증·통관 중개 기관으로 지정한 제도로 2027년 1월 1일 시행 예정임. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
-  interpretation_rules: '팜유 수출 흐름 지연·물량 변동 위험의 관찰 지표로 쓴다. 가격 방향은 단정하지 않는다.'
+  - 'NADI portal'
+  definition: '국영 DSI를 팜유 등 주요 품목의 수출 검증·통관 중개 기관으로 지정한 제도로 2027년 1월 1일 시행 예정임. 사전 신고·검증은 DSI의 NADI 포털로 처리함. (GAIN 백필 2026-12-07 후보 — 검증 대기)'
+  interpretation_rules: '팜유 수출 흐름 지연·물량 변동 위험의 관찰 지표로 쓴다. 가격 방향은 단정하지 않는다. 같은 제도를 무역부 규정 16/2026(지정 국영기업 수출) 관점에서 등록한 TERM-245와 동일 대상이므로 사건을 이중 계상하지 않는다. NADI 서비스 수수료는 기존 수출세·부담금·DMO와 별도 항목으로 기록한다.'
+  attributes:   # 2026-12-09 승인 반영(SEM-ENT-06)
+    filing_portal: 'NADI(DSI 운영 — 사전 신고·검증)'
+    effective_from: '2027-01-01'
+    service_fee: '톤당 한 자릿수 달러(기존 수출세·부담금·DMO에 추가 부과)'
+  evidence:
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/12/Summary/_monthly_bullets.md'
+    locator: '## Indonesia — Oilseeds and Products Update (ID2026-0048, 2026-12-03) [P1-02 지정학] p.4'
+    exact_quote: '2027년 1월 1일부터 팜유 등 주요 품목 수출은 DSI의 NADI 포털을 통한 사전 신고·검증을 거쳐야 함.'
+    note: '같은 항목에 서비스 수수료(톤당 한 자릿수 달러, 기존 수출세·부담금·DMO에 추가) 명시'
+  review_note: '2026-12-09 승인 반영(SEM-ENT-06) — NADI 포털·시행일·수수료 속성 추가, status candidate 유지'
   impact_target: Trade/Logistics
   price_direction: CONTEXT
   unit_range: '제도(시행일)'
@@ -2037,6 +2210,61 @@ geopolitics_and_security:
   source_code: 'GAIN TU2026-0022 p.3 (data/raw/USDA/FAS/GAIN/Oilseeds/2026/09/26.09_Turkiye_Oilseeds and Products Semi-Annual.pdf)'
   status: candidate
   owner_agent: P1-06
+- term_id: TERM-261
+  canonical: 'Indonesia Mandatory Halal Certification'
+  canonical_ko: '인도네시아 할랄 인증 의무'
+  class: Regulation
+  category: 외교·정책·규제
+  subcategory: 무역정책 수단
+  abbr: 'ID_HALAL'
+  synonyms:
+  - 'BPJPH halal certification'
+  - 'Indonesia halal mandate'
+  definition: '인도네시아 할랄청(BPJPH)이 대부분의 농산물에 요구하는 할랄 인증 의무로 2026년 10월 17일이 시한임. 선적 전 검사·할랄 감독관·비할랄 표시 요건이 함께 부과됨.'
+  interpretation_rules: '시장 접근(비관세) 요건으로 기록한다. 품목·가공 단계·면제 여부를 함께 저장하고, 원료 농산물 면제(TERM-262)와 구분한다. 대두유가 등급(조유·정제유)별로 의무 대상인지는 원문에서 확인되지 않았으므로 확인 전까지 대두유 신호를 부여하지 않는다.'
+  impact_target: Trade/Market Access
+  price_direction: CONTEXT
+  unit_range: '규정(시한)'
+  alert_criteria: '시한 연기·시행규정 발표·대상 품목 변경'
+  priority: C
+  ambiguity_risk: 상
+  relations: REGULATES
+  source_code: CODEX-REVIEW-2026-12-08
+  status: candidate
+  owner_agent: P1-06
+  evidence:
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/09/Summary/26.09_Indonesia_Issues New Halal Regulations with Trade Implications.md'
+    locator: 'GAIN ID2026-0034 (2026-09-14) Report Highlights'
+    exact_quote: 'As the October 17, 2026 deadline for mandatory halal certification for most agricultural products'
+  approval: '승인자 승인 2026-12-09(Codex 제안 2026-12-08-S SEM-ENT-02)'
+- term_id: TERM-262
+  canonical: 'Indonesia Halal Exemption for GE Plant-Based Raw Commodities'
+  canonical_ko: '인도네시아 GE 식물성 원료 농산물 할랄 인증 면제'
+  class: Regulation
+  category: 외교·정책·규제
+  subcategory: 무역정책 수단
+  abbr: 'ID_HALAL_EXEMPT'
+  synonyms:
+  - 'raw commodity halal exemption'
+  definition: 'BPJPH가 대두·옥수수 등 유전자변형(GE) 식물성 원료 농산물을 할랄 인증 요건에서 면제한 조치.'
+  interpretation_rules: '면제 대상은 원료 상태(raw commodity)의 대두·옥수수 등이며, 가공품인 대두유·대두박이 면제되는지는 원문에서 확인되지 않았다. 가공 단계별 적용은 확인 전까지 미확정으로 두고 의무(TERM-261)와 짝으로 해석한다.'
+  impact_target: Trade/Market Access
+  price_direction: CONTEXT
+  unit_range: '규정(면제)'
+  alert_criteria: '면제 범위 변경·가공품 적용 해석 발표'
+  priority: C
+  ambiguity_risk: 상
+  relations: EXEMPTS
+  source_code: CODEX-REVIEW-2026-12-08
+  status: candidate
+  owner_agent: P1-06
+  evidence:
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/09/Summary/26.09_Indonesia_Issues New Halal Regulations with Trade Implications.md'
+    locator: 'GAIN ID2026-0034 (2026-09-14) Report Highlights'
+    exact_quote: 'soybeans, corn, and other plant-based genetically engineered raw commodities from halal certification'
+  approval: '승인자 승인 2026-12-09(Codex 제안 2026-12-08-S SEM-ENT-02)'
 logistics_and_supply_chain:
 - term_id: TERM-085
   canonical: Baltic Dry Index

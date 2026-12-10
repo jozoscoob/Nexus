@@ -1,6 +1,6 @@
 # C-03: Lead Data Scientist — Structural Break & Variable Importance Engine
 > **Type**: Common Agent — Active Phase 1 onwards
-> **Model**: Claude Opus 4.8 (Thinking Mode enabled — statistical reasoning, causal inference) — L-012·M-006
+> **Model**: Claude Opus 5.5 · high — 정본 `.claude/agents/c03-data-scientist.md` frontmatter · `skills/INDEX.md` (2026-12-09)
 > **Invoke**: `/data-scientist` or "Build [model/analysis] for [goal]" or "Run G1 variable importance"
 
 ---

@@ -18,7 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -34,7 +34,7 @@ KST = ZoneInfo(os.environ.get("TZ", "Asia/Seoul"))
 G1_PATTERNS = ("g1_variable_importance_*_ko.html", "g1_variable_importance_*_en.html",
                "g1_variable_importance_*_ko.md", "g1_daily_brief_*.html", "g1_alert_*.md")
 OPS_FILES = ("codex_verify_data_{d}.md", "codex_verify_semantic_{d}.md", "codex_verify_investigate_{d}.md",
-             "codex_proposals_{d}.md")
+             "codex_proposals_{d}.md", "change_log_{d}.md")
 
 
 def _rclone(*args: str) -> subprocess.CompletedProcess:
@@ -73,6 +73,14 @@ def _collect(day: str, extra: list[Path]) -> list[tuple[Path, str]]:
     for base in [PIPE, *extra]:
         for pat in G1_PATTERNS:
             out += [(p, p.name) for p in sorted(base.glob(pat)) if _kst_day(p) == day]
+    if day == datetime.now(KST).strftime("%Y-%m-%d"):   # 변경 기록 md는 메일보다 먼저 여기서 만든다
+        try:
+            import sys
+            sys.path.insert(0, str(ROOT / "scripts"))
+            from daily_email import write_change_log_md
+            write_change_log_md(date.fromisoformat(day))
+        except Exception as e:                       # noqa: BLE001 — 업로드는 계속
+            print(f"[경고] 변경 기록 md 생성 실패: {e}")
     for name in OPS_FILES:
         p = OPS / name.format(d=day)
         if p.is_file():

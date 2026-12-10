@@ -1,12 +1,15 @@
-"""Morning email body (English) — approved structure 2026-11-27.
+"""Morning email (English body, Korean subject) — owner template 2026-12-09.
 
-  1. Pipeline run: steps, timing, failures, and a fix or alternative for every failure or skipped source
-  2. Codex review: what was checked, findings by severity, items waiting for approval
-  3. G1 report: Drive link, soybean oil price, a short summary (the report file itself stays unchanged)
-  3-1. Proposals: only items that clear the bar (critical/high Codex findings, or a rule backed by today's numbers),
-       each with its evidence. If nothing clears the bar, the email says so.
-
-Plain style (humanizer rules): short declarative sentences, no decorative bold or emoji headings, no filler.
+Subject: on failure the failed stage, e.g. "[Nexus] 수집 단계 데이터 수집 실패"; on success "[Nexus] Pipeline 정상 가동".
+Body, always in this order:
+  1. Results of today's pipeline (N of total steps): improvements if it succeeded; mechanism and suspected cause of
+     each failed step; areas that make the workflow inefficient and additions that would help.
+  2. Codex review: findings classified (to apply / disagreement / not applied / duplicate / ambiguous) with reasons.
+  3. G1 report: changes vs the previous report (n/N), reasons, what to watch next.
+  4. Proposals: workflow direction; items needing the final approver's direct action, by part.
+  5. Urgent (notes): stale exchange rates, collectors with no data, sources down, reminders.
+HTML part: one sans-serif font, part headline 14pt, sub-headline 12pt, body 10pt; key figures bold; signed
+figures coloured (rise red, fall blue — Korean market convention). A plain-text part is kept as fallback.
 """
 from __future__ import annotations
 
@@ -84,11 +87,18 @@ def _source_name(line: str) -> str:
     return "GDELT" if name.startswith("GDELT") else name
 
 
+def _redact(t: str) -> str:
+    """메일·기록용 진단 문구에서 내부 정보 제거 — 명령 인자·URL 질의 문자열·IP 주소(Codex 재검토 2026-12-10)."""
+    t = re.sub(r"Command '\[.*?\]'", "Command '[…]'", str(t))
+    t = re.sub(r"(https?://[^\s?#]+)\?[^\s]*", r"\1?…", t)
+    return re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "[주소]", t)
+
+
 def _first_error(d: dict) -> str:
     for step in d.get("steps", []):
         if step.get("returncode"):
             lines = [l for l in step.get("tail", "").splitlines() if "[오류]" in l or "Error" in l or "FAILED" in l]
-            return (lines[-1] if lines else (step.get("tail", "").strip().splitlines() or [""])[-1])[:180]
+            return _redact(lines[-1] if lines else (step.get("tail", "").strip().splitlines() or [""])[-1])[:180]
     return ""
 
 
@@ -163,130 +173,532 @@ def _reminders(today: date) -> list[str]:
             if x.get("from", "0000-00-00") <= today.isoformat() <= x.get("until", "9999-12-31")]
 
 
+def _total_failures(today: date) -> list[tuple[str, str]]:
+    """connector_status_{날짜}.json의 total_failure 커넥터 → (이름, 실패·행 없음 원천 요약)."""
+    p = OPS / f"connector_status_{today:%Y-%m-%d}.json"
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    out = []
+    for name, v in sorted(data.items()):
+        if not (isinstance(v, dict) and v.get("total_failure")):
+            continue
+        bad = [s["source"] for s in v.get("sources", []) if s.get("status") in ("failed", "empty")]
+        detail = (f"{v.get('sources_failed', 0)} failed, {v.get('sources_empty', 0)} empty"
+                  + (f" ({', '.join(bad[:5])})" if bad else "")
+                  + (f"; stopped: {_redact(v['run_error'])}" if v.get("run_error") else ""))
+        out.append((name, detail))
+    return out
+
+
+# ── 2026-12-09 승인자 템플릿: 제목 규칙·단계 분류 ─────────────────────────────────────────
+STAGE = {   # 작업 → (단계 이름, 실패 유형)
+    "collect_free": ("수집", "데이터 수집 실패"), "te_update": ("TE 시세 수집", "데이터 수집 실패"),
+    "digest": ("비정형 다이제스트", "데이터 수집 실패"), "codex_summarize": ("Codex 문서 요약", "데이터 가공/정제 실패"),
+    "manual_parsers": ("수동 업로드 판독", "데이터 가공/정제 실패"), "mart_build": ("마트 구축", "데이터 가공/정제 실패"),
+    "vault_export": ("볼트 보기", "데이터 가공/정제 실패"), "quality": ("품질 점검", "데이터 가공/정제 실패"),
+    "codex_verify_semantic": ("Codex 시맨틱 검토", "데이터 분석 실패"),
+    "codex_verify_data": ("Codex 데이터 검토", "데이터 분석 실패"),
+    "band_compare": ("범위 방식 비교", "데이터 분석 실패"), "baseline": ("기준선", "데이터 분석 실패"),
+    "g1_report": ("G1 보고서", "데이터 분석 실패"), "g2_preview": ("G2 화면", "데이터 분석 실패"),
+    "run_report": ("실행 보고", "결과 보고 실패"), "drive_upload": ("Drive 저장", "결과 전달 실패"),
+}
+MECHANISM = {   # 실패 단계의 작동 방식(메일 1부 — 실패 시 '적용된 메커니즘')
+    "collect_free": "runs every free connector (prices, FX, weather, trade, policy) and writes dated parquet files",
+    "te_update": "refreshes Trading Economics price series from the uploaded workbooks",
+    "digest": "collects the registered RSS feeds and real-time proxies and writes the daily news digest",
+    "codex_summarize": "reads newly uploaded PDFs and has Codex write a sourced summary per document",
+    "manual_parsers": "parses the owner's manual uploads (WASDE, PSD, GATS, customs, ICE, TE) into parquet",
+    "mart_build": "aligns every series on trading days with the as-of rule (available_at <= t) and fails on value conflicts",
+    "vault_export": "writes the readable Obsidian view of the latest data",
+    "quality": "runs the as-of validator, the semantic-layer check and the test suite",
+    "codex_verify_semantic": "has Codex propose dictionary and causal-chain changes from today's material",
+    "codex_verify_data": "has Codex check today's data files and propose corrected files, then the gate re-checks them",
+    "band_compare": "compares the price-range methods on the same folds",
+    "baseline": "scores the naive baselines that any model must beat",
+    "g1_report": "ranks drivers, checks alert thresholds and writes the G1 report",
+    "g2_preview": "draws the G2 range preview screen",
+    "run_report": "writes the run report page",
+    "drive_upload": "uploads today's reports to Google Drive",
+}
+# 승인자 지시 2026-12-09: 서체를 'Sans Serif' 하나로 — Gmail의 Sans Serif와 같은 계열(한글은 각 기기 기본 고딕으로 대체 표시)
+FONT = "Arial,Helvetica,sans-serif"
+UP, DOWN = "#C62828", "#1565C0"
+FX_GROUPS = {   # 통화 → 후보 계열(원천별). 가장 최근 관측일로 신선도를 판정
+    "KRW": ["KRW_USD", "FX_KRW_USD_YF", "FX_ECB_KRW_USD", "DEXKOUS"],
+    "BRL": ["FX_ECB_BRL_USD", "DEXBZUS"], "CNY": ["FX_ECB_CNY_USD", "DEXCHUS"],
+    "MYR": ["FX_ECB_MYR_USD", "DEXMAUS"], "INR": ["FX_ECB_INR_USD", "DEXINUS"],
+    "CAD": ["FX_ECB_CAD_USD", "DEXCAUS"], "EUR": ["FX_ECB_USD_EUR", "DEXUSEU"],
+}
+FX_MAX_BDAYS = 1    # 승인자 지시: 한 영업일보다 오래되면 경고
+
+
+def _esc(t: object) -> str:
+    return (str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;").replace("'", "&#39;"))
+
+
+def _b(t: object) -> str:
+    """핵심 수치·문장 굵게(HTML 전용 표식 — 텍스트판에서는 제거됨)."""
+    return f"\x01{t}\x02"
+
+
+def _sg(v: float, fmt: str = "{:+.2f}", suffix: str = "") -> str:
+    """부호 있는 수치 — 상승 빨강·하락 파랑, 굵게."""
+    txt = fmt.format(v) + suffix
+    color = UP if v > 0 else DOWN if v < 0 else ""
+    return f"\x03{color}\x04{txt}\x05" if color else _b(txt)
+
+
+_SIGNED = re.compile(r"(?<![\w.,:/\-])([+\-−]\d[\d,]*(?:\.\d+)?%?)(?![\w.])")
+
+
+def _color_signed(t: str) -> str:
+    """부호 있는 수치(+/−)를 굵게·양수 빨강·음수 파랑으로(승인자 지시 2026-12-09). 이미 색 지정된 구간은 그대로."""
+    parts = re.split("([^]*[^]*)", t)
+    for i in range(0, len(parts), 2):
+        parts[i] = _SIGNED.sub(lambda m: f"{UP if m.group(1)[0] == '+' else DOWN}{m.group(1)}", parts[i])
+    return "".join(parts)
+
+
+def _render_html_inline(t: str) -> str:
+    t = _color_signed(_esc(t))
+    t = re.sub("\x03([^\x04]*)\x04([^\x05]*)\x05", r'<b style="color:\1">\2</b>', t)
+    t = re.sub("\x01([^\x02]*)\x02", r"<b>\1</b>", t)
+    t = re.sub(r"(https?://[^\s<]+)", r'<a href="\1">\1</a>', t)
+    return t
+
+
+_FRESH_EN = {"적시": "on time", "주기 내": "within cycle", "기한 초과": "overdue", "업로드 갱신 필요": "upload refresh needed"}
+
+
+def _fresh_en(s: object) -> str:
+    s = str(s)
+    for k, v in _FRESH_EN.items():
+        s = s.replace(k, v)
+    return s
+
+
+def _clip(s: object, n: int) -> str:
+    """n자 안에서 문장 끝(없으면 단어 끝)에서 자르고 …를 붙임 — 단어 중간에서 끊지 않음."""
+    s = " ".join(str(s).split())
+    if len(s) <= n:
+        return s
+    cut = s[:n]
+    end = max(cut.rfind(". "), cut.rfind("; "))
+    return (cut[:end + 1] if end > n // 2 else cut.rsplit(" ", 1)[0]) + " …"
+
+
+def _plain(t: str) -> str:
+    t = re.sub("\x03[^\x04]*\x04([^\x05]*)\x05", r"\1", t)
+    return t.replace("\x01", "").replace("\x02", "")
+
+
+def _bdays_between(d0: date, d1: date) -> int:
+    """d0 다음 날부터 d1까지의 평일 수(주말 제외 — 공휴일은 세지 않음)."""
+    if d0 >= d1:
+        return 0
+    return int(len(pd.bdate_range(d0 + pd.Timedelta(days=1), d1)))
+
+
+def _fx_freshness(today: date) -> list[dict]:
+    """통화별 최신 관측일(원천 무관 최댓값)·원천별 최신일 — 한 영업일 초과 시 stale."""
+    files = (sorted(glob.glob(str(ROOT / "data" / "raw" / "economic_indicators_*.parquet")))[-1:]
+             + sorted(glob.glob(str(ROOT / "data" / "raw" / "commodity_data_*.parquet")))[-1:])
+    last: dict[str, date] = {}
+    for f in files:
+        try:
+            d = pd.read_parquet(f).dropna(subset=["value"])
+        except Exception:                                    # noqa: BLE001 — 메일은 계속
+            continue
+        # 실행 시점에 실제로 쓸 수 있었던 값만 — 미래 관측일·가용 시점 이후 값은 최신으로 보지 않음
+        d = d[pd.to_datetime(d["price_date"], errors="coerce").dt.date <= today]
+        if "available_at" in d.columns:
+            av = pd.to_datetime(d["available_at"], utc=True, errors="coerce").dt.tz_localize(None)
+            d = d[av.isna() | (av <= pd.Timestamp.now(tz="UTC").tz_localize(None))]
+        for code, g in d.groupby("indicator_code"):
+            dt = pd.Timestamp(g["price_date"].max()).date()
+            last[str(code)] = max(dt, last.get(str(code), dt))
+    out = []
+    for ccy, codes in FX_GROUPS.items():
+        seen = {c: last[c] for c in codes if c in last}
+        if not seen:
+            out.append({"ccy": ccy, "best": None, "src": {}, "stale": True, "age": None})
+            continue
+        best = max(seen.values())
+        age = _bdays_between(best, today)
+        out.append({"ccy": ccy, "best": best, "src": seen, "age": age, "stale": age > FX_MAX_BDAYS})
+    return out
+
+
+def _prev_proposal_keys(today: date, days: int = 7) -> dict[str, str]:
+    """직전 7일 Codex 지적의 정규화 키 → 최초 날짜(중복 판정용)."""
+    keys: dict[str, str] = {}
+    for i in range(days, 0, -1):
+        d = today - pd.Timedelta(days=i)
+        f = OPS / f"codex_proposals_{d:%Y-%m-%d}.json"
+        if not f.is_file():
+            continue
+        try:
+            for p in json.loads(f.read_text(encoding="utf-8")):
+                keys.setdefault(_pkey(p), f"{d:%Y-%m-%d}")
+        except (OSError, json.JSONDecodeError):
+            continue
+    return keys
+
+
+def _pkey(p: dict) -> str:
+    fam = re.sub(r"_\d{8}", "", str(p.get("file", "")))
+    prob = re.sub(r"[\d.,%]+", "#", str(p.get("problem", "")).lower())[:70]
+    return f"{fam}|{prob}"
+
+
+def _g1_parse(path: Path) -> dict:
+    t = path.read_text(encoding="utf-8")
+    mon = {m[1]: {"alert": m[0] == "🚨", "value": m[2], "thr": m[3]}
+           for m in re.findall(r"^- (🚨|✅) \*\*(\w+)\*\*: ([-\d.]+)[^\n]*?\(임계값 ([^)]+)\)", t, re.M)}
+    top = [r[0] for r in re.findall(r"^\| ([A-Za-z0-9_]+) \| (-?\d\.\d+) \| ([\d.]+) \|", t, re.M)][:10]
+    fresh = {k.strip(): v for k, v in re.findall(r"^\| ([^|]+) \|[^\n]*\| (✅ 적시|⏳ 주기 내|🚨 기한 초과|📥 업로드 갱신 필요)", t, re.M)}
+    return {"mon": mon, "top": top, "fresh": fresh}
+
+
+def _g1_change(today: date) -> dict | None:
+    files = sorted(PIPE.glob("g1_variable_importance_*_ko.md"), key=lambda p: p.name)
+    if not files:
+        return None
+    by_day: dict[str, Path] = {}
+    for f in files:
+        by_day[f.name.split("_")[3]] = f        # 날짜별 마지막 보고서
+    days = sorted(d for d in by_day if d <= f"{today:%Y%m%d}")   # 실행일 이후 파일 제외
+    if not days:
+        return None
+    if days[-1] != f"{today:%Y%m%d}":                 # 오늘 G1이 없으면 어제 비교를 오늘 결과처럼 싣지 않음
+        return {"cur": None, "prev": None, "cur_day": None, "prev_day": days[-1], "missing_today": True}
+    cur = _g1_parse(by_day[days[-1]])
+    prev = _g1_parse(by_day[days[-2]]) if len(days) > 1 else None
+    return {"cur": cur, "prev": prev, "cur_day": days[-1], "prev_day": days[-2] if len(days) > 1 else None}
+
+CHANGE_LOG = ROOT / "config" / "change_log.yaml"
+CAT_EN = {"code": "Code", "schedule": "Schedule", "models": "Models", "agents": "Agents", "data_sources": "Data sources"}
+
+
+def _render_lessons(lc: dict | None, urg: list[str]) -> None:
+    """메일 5부 학습 대조 줄 — 등록부 항목에 빈 값이 있어도 문자열로 처리."""
+    if not lc:
+        return
+    for k in lc.get("known", []):
+        tag = "Regression of a fixed issue" if k.get("regression") else "Known issue"
+        urg.append(f"{_b(tag + ' ' + str(k.get('lesson', '')))} ({k.get('trigger')}: {k.get('key')}) — "
+                   f"{_redact(k.get('detail') or '')[:140]}. Recorded fix: {str(k.get('fix') or 'not recorded')[:120]}")
+    for n in lc.get("new", []):
+        urg.append(f"{_b('New unexpected result')} ({n.get('trigger')}: {n.get('key')}) — "
+                   f"{_redact(n.get('detail') or '')[:160]}. Cause and fix to be recorded in the lessons register.")
+    if not lc.get("known") and not lc.get("new"):
+        urg.append(f"Lessons check: no unexpected results ({lc.get('register_size', 0)} recorded lessons compared).")
+
+
+def _load_changes(today: date) -> list[dict]:
+    """config/change_log.yaml — 형식이 맞고 실행일 이전인 항목만, 최신순."""
+    import yaml
+    data = yaml.safe_load(CHANGE_LOG.read_text(encoding="utf-8")) or {}
+    rows = data.get("changes") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("[오류] change_log.yaml 형식 불일치 — changes 목록 없음")
+    rows = [r for r in rows if isinstance(r, dict) and str(r.get("date", "")) <= today.isoformat()]
+    return sorted(rows, key=lambda r: str(r.get("date")), reverse=True)
+
+
+def write_change_log_md(today: date) -> list[dict]:
+    """Drive용 전체 변경 기록 md — drive_upload가 업로드 전에 부른다(보고 기준일은 건드리지 않음)."""
+    rows = _load_changes(today)
+    ops = ROOT / "reports" / "ops"
+    ops.mkdir(parents=True, exist_ok=True)
+    md = ["# Nexus 운영 변경 기록", "", f"갱신: {today.isoformat()} · 원천 config/change_log.yaml", "",
+          "| 날짜 | 구분 | 변경 |", "|---|---|---|"]
+    md += [f"| {r.get('date')} | {CAT_EN.get(r.get('category'), r.get('category'))} | {r.get('text')} |" for r in rows]
+    (ops / f"change_log_{today:%Y-%m-%d}.md").write_text(chr(10).join(md) + chr(10), encoding="utf-8")
+    return rows
+
+
+def _changes(today: date) -> tuple[list[dict], date | None]:
+    """변경 기록 전체와 직전 보고일 — 직전 보고일 이후 항목이 메일 6부(승인자 지시 2026-12-09).
+    기준일 파일은 '오늘|직전 보고일' 두 값을 보관해 같은 날 다시 만들어도 같은 구역이 나옴(재실행 멱등)."""
+    last_p = ROOT / "reports" / "ops" / "last_report_date.txt"
+    last = None
+    try:
+        cur, _, prev = last_p.read_text(encoding="utf-8").strip().partition("|")
+        cur_d = date.fromisoformat(cur)
+        last = (date.fromisoformat(prev) if prev else None) if cur_d == today else cur_d
+    except (OSError, ValueError):
+        pass
+    rows = write_change_log_md(today)          # 판독 실패는 예외 — 기준일을 옮기지 않음
+    try:
+        last_p.write_text(f"{today.isoformat()}|{last.isoformat() if last else ''}", encoding="utf-8")
+    except OSError:
+        pass
+    return rows, last
+
+
+def _subject(res: dict[str, dict], today: date, totals: list) -> str:
+    failed = [j for j, d in res.items() if d.get("failed")]
+    parts = [f"{STAGE.get(j, (j, '실패'))[0]} 단계 {STAGE.get(j, (j, '실패'))[1]}" for j in failed]
+    if totals and "collect_free" not in failed:
+        parts.insert(0, f"수집 단계 데이터 수집 실패(원천 전량 실패 {len(totals)}개 — 이후 단계 계속)")
+    head = " · ".join(parts) if parts else "Pipeline 정상 가동"
+    return f"[Nexus] {head} — {today:%Y-%m-%d}"
+
+
 def build(res: dict[str, dict], today: date) -> dict:
     failed = {j: d for j, d in res.items() if d.get("failed")}
     total = len(res)
     secs = sum(s.get("seconds", 0) for d in res.values() for s in d.get("steps", []))
     times = [datetime.fromisoformat(d["finished_at"]) for d in res.values() if d.get("finished_at")]
-    subject = (f"[Nexus] Daily report, {today:%a %d %b %Y}: "
-               + (f"{total - len(failed)} of {total} steps finished" if failed else f"all {total} steps finished"))
-    L: list[str] = []
+    totals = _total_failures(today)
+    subject = _subject(res, today, totals)
+    doc: list[tuple[str, str, list[str]]] = []   # (part, sub-headline, lines)
 
-    # 1. Pipeline run
-    L.append("1. Pipeline run")
+    def sec(part: str, sub: str, lines: list[str]) -> None:
+        lines = list(dict.fromkeys(lines))         # 같은 문장 두 번 싣지 않음
+        doc.append((part, sub, lines or ["None today."]))
+
+    # ── 1. 파이프라인 결과 ───────────────────────────────────────────────────────────────
+    P1 = f"1. Results of today's pipeline ({total - len(failed)} of {total} steps)"
     span = f" ({min(times):%H:%M} to {max(times):%H:%M})" if times else ""
-    L.append(f"The run took {secs / 60:.0f} minutes{span}. {total - len(failed)} of {total} steps finished"
-             + (f" and {len(failed)} failed." if failed else "."))
-    for j, d in failed.items():
-        err = _first_error(d)
-        L.append(f"- {JOB_NAME.get(j, j)} failed: {err or 'no error line in the log'}")
-        L.append(f"  Fix or alternative: {_remedy(err, failed_step=True)} Earlier good outputs stay in place.")
-    skipped = _skipped(res)
-    if skipped:
-        L.append("Skipped sources (the run continued without them):")
-        for src, fix in skipped:
-            L.append(f"- {src}. {fix}")
-    health_p = ROOT / "data" / "raw" / "http_health.json"   # src/pipeline/http_limits.py 회로 차단 상태
+    lines = [f"The run took {_b(f'{secs / 60:.0f} minutes')}{span}. "
+             + (_b(f"{total - len(failed)} of {total} steps finished") + (f", {_b(len(failed))} failed." if failed else "."))]
+    sec(P1, "Summary", lines)
+    if failed:
+        fl = []
+        for j, d in failed.items():
+            err = _first_error(d)
+            fl.append(f"{_b(STAGE.get(j, (j,))[0] + ' — ' + JOB_NAME.get(j, j))}: this step "
+                      f"{MECHANISM.get(j, 'runs a pipeline job')}.")
+            fl.append(f"Error: {err or 'no error line in the log'}")
+            fl.append(f"Suspected cause and action: {_remedy(err, failed_step=True)} Earlier good outputs stay in place.")
+        sec(P1, "Failed steps: mechanism and suspected cause", fl)
+    imp: list[str] = []
+    steps = sorted(((s.get("seconds", 0), j) for j, d in res.items() for s in d.get("steps", [])), reverse=True)
+    if secs and steps:
+        top3 = steps[:3]
+        imp.append("Slowest steps: " + "; ".join(
+            f"{JOB_NAME.get(j, j)} {_b(f'{t / 60:.0f} min')} ({t / secs:.0%})" for t, j in top3)
+            + ". Any step above a third of the run is the first target for caching or a smaller input set.")
+    if totals:
+        imp.append("Collectors with no data at all (exit code 0, so later steps continued): "
+                   + "; ".join(f"{_b(n)} — {d}" for n, d in totals) + ".")
+    for src, fix in _skipped(res):
+        imp.append(f"Skipped source {src}. {fix}")
+    health_p = ROOT / "data" / "raw" / "http_health.json"
     down = [(h, v) for h, v in (json.loads(health_p.read_text(encoding="utf-8")).items() if health_p.is_file() else [])
             if len(v.get("fail_days", [])) >= 3]
-    if down:
-        L.append("Sources down for 3 or more runs (calls paused for the rest of each day; retried the next morning):")
-        for h, v in down:
-            L.append(f"- {h}: failing since {v['fail_days'][0]} ({len(v['fail_days'])} runs), last good "
-                     f"{v.get('last_ok') or 'never recorded'}, last error {v.get('last_error') or 'unknown'}.")
-    L.append("")
+    for h, v in down:
+        imp.append(f"{_b(h)} has failed {len(v['fail_days'])} runs in a row since {v['fail_days'][0]} "
+                   f"(last good {v.get('last_ok') or 'never'}). Calling it daily wastes time; replace or slow it.")
+    g = _g1()
+    for k, _, a, b in (g.get("stale", []) if g else [])[:4]:
+        imp.append(f"{_cat_en(k)} is {_b(f'{a} business days')} old (limit {b}); a newer feed would improve G1.")
+    sec(P1, "Areas for improvement" if not failed else "Other areas for improvement", imp)
 
-    # 2. Codex review
-    L.append("2. Codex review")
+    # ── 2. Codex 검토 ────────────────────────────────────────────────────────────────────
+    P2 = "2. Codex review"
     props_p = OPS / f"codex_proposals_{today:%Y-%m-%d}.json"
     props = json.loads(props_p.read_text(encoding="utf-8")) if props_p.is_file() else []
-    data_items = [p for p in props if p.get("kind") == "data"]
     if not props_p.is_file():
-        L.append("Codex did not run today.")
+        sec(P2, "Results", ["Codex did not run today."])
     else:
-        counts = {}
-        for p in data_items:
-            counts[SEVERITY.get(p.get("severity", ""), "note")] = counts.get(SEVERITY.get(p.get("severity", ""), "note"), 0) + 1
-        sev = ", ".join(f"{n} {k}" for k, n in sorted(counts.items(), key=lambda x: ["critical", "high", "note"].index(x[0])))
-        man = OPS.parent.parent / "codex_work" / "inputs" / "manifest_data.json"
-        scope = ""
-        if man.is_file():
-            m = json.loads(man.read_text(encoding="utf-8"))
-            scope = (f"Codex read {len(m.get('public_files', []))} public data files in full and saw "
-                     f"{len(m.get('restricted_families_stats_only', []))} licensed sources only as summary statistics. ")
-        L.append(f"{scope}It reported {len(data_items)} data findings ({sev or 'none'}).")
-        sem = sum(p.get("count", 0) for p in props if p.get("kind") == "semantic")
-        if sem:
-            L.append(f"The semantic review made {sem} proposals for the dictionary and causal chains.")
-        auto = [p["id"] for p in props if p.get("applied")]
-        need = [p for p in props if p.get("decision") == "승인 필요"]
-        nofile = sum(1 for p in props if str(p.get("gate", "")).startswith(("확인할 파일 변경 없음", "해당 없음")))
-        L.append(f"Applied automatically (safe label-only fixes, backup kept): {', '.join(auto) if auto else 'none'}.")
-        for p in need[:6]:   # 승인 필요 — 한국어 이유·목적·즉시 적용 위험(승인자 지시 2026-12-07·12-08)
-            L.append(f"- 승인 필요 {p['id']}: {_ko3(p)}")
-        if nofile:
-            L.append(f"확인할 파일 변경 없음(지적만): {nofile} items. Codex pointed at a problem but wrote no corrected "
-                     "file, so nothing was applied; these become code fixes.")
-    rv = OPS / f"drive_links_review_{today:%Y-%m-%d}.json"   # 승인 필요·불명확 항목 날짜 폴더(2026-12-03)
-    rv_links = json.loads(rv.read_text(encoding="utf-8")) if rv.is_file() else {}
-    if rv_links.get("folder_url"):
-        L.append("Items needing your approval and points Codex could not establish are filed by date here: "
-                 + rv_links["folder_url"])
+        seen = _prev_proposal_keys(today)
+        cls: dict[str, list[str]] = {"apply": [], "disagree": [], "noapply": [], "dup": [], "unclear": []}
+        for p in props:
+            tag = f"{p.get('id')} {p.get('file', '')}: {str(p.get('problem', ''))[:150]}"
+            if p.get("kind") == "semantic":
+                cls["unclear"].append(f"{p.get('id')}: {p.get('count', 0)} dictionary and causal-chain proposals — "
+                                      "they change meanings, so they wait for the final approver.")
+            elif _pkey(p) in seen:
+                cls["dup"].append(f"{tag} — same finding as {seen[_pkey(p)]}, not counted again.")
+            elif p.get("gate") == "통과":
+                cls["apply"].append(f"{tag} — corrected file passed the checks"
+                                    + (" and was applied (backup kept)." if p.get("applied") else "; waits for approval."))
+            elif p.get("gate") == "불통과":
+                cls["disagree"].append(f"{tag} — Codex's corrected file failed the checks: "
+                                       f"{'; '.join(p.get('reasons', []))[:160] or 'reason not recorded'}.")
+            else:
+                cls["noapply"].append(f"{tag} — Codex pointed at it but wrote no corrected file, so nothing was "
+                                      "applied; it becomes a code fix.")
+        n = sum(len(v) for v in cls.values())
+        sec(P2, "Results", [f"{_b(n)} items: {_b(len(cls['apply']))} to apply, {_b(len(cls['disagree']))} disagreement, "
+                            f"{_b(len(cls['noapply']))} not applied, {_b(len(cls['dup']))} duplicates, "
+                            f"{_b(len(cls['unclear']))} ambiguous.",
+                            "Agreement means Codex's corrected file passed the pipeline's own checks (as-of fields, "
+                            "row counts, value ranges). A full line-by-line review is done in the work session."])
+        sec(P2, "Areas to apply (Claude checks and Codex agree)", cls["apply"])
+        sec(P2, "Conflicting opinions (Claude checks and Codex disagree)", cls["disagree"])
+        sec(P2, "Not applied, duplicates and ambiguous items", cls["noapply"][:8] + cls["dup"][:6] + cls["unclear"])
     pending = [x for x in json.loads(QUEUE.read_text(encoding="utf-8"))] if QUEUE.is_file() else []
     waiting = [x for x in pending if x.get("status") == "승인 대기"]
     if waiting:
-        L.append("Waiting for your approval (reply with the ID, e.g. \"approve 2026-11-27-D2\" or \"reject ...\"):")
-        for x in waiting[-6:]:
-            if x.get("kind") == "semantic":
-                name = f"semantic_proposals_{x['id'][:10]}.md"
-                link = (rv_links.get("file_urls") or {}).get(name)
-                L.append(f"- {x['id']}: {x.get('count', '')} dictionary and causal-chain proposals. "
-                         f"List with evidence: {link or name + ' in the Codex 검토 date folder on Drive'}")
-            else:
-                L.append(f"- {x['id']}: {x.get('file', '')}. {str(x.get('problem', ''))[:140]}")
-            L.append(f"  {_ko3(x)}")
-    L.append("")
+        sec(P2, "Waiting for your approval (reply \"approve <ID>\" or \"reject <ID>\")",
+            [f"{x['id']}: {x.get('file', '') or str(x.get('count', '')) + ' proposals'}. {_ko3(x)}" for x in waiting[-6:]])
 
-    # 3. G1 report
-    L.append("3. G1 report")
+    # ── 3. G1 보고서 ─────────────────────────────────────────────────────────────────────
+    P3 = "3. G1 report"
     link_p = OPS / f"drive_links_{today:%Y-%m-%d}.json"
     link = json.loads(link_p.read_text(encoding="utf-8")).get("folder_url") if link_p.is_file() else None
-    L.append(f"Today's folder: {link}" if link else "Today's folder: not uploaded (see Drive upload above).")
+    head = [f"Today's folder: {link}" if link else "Today's folder: not uploaded (see Drive upload above)."]
     price = _price()
     if price:
-        L.append(price)
-    g = _g1()
-    if g:
-        for code, val, thr in g["alerts"]:
-            L.append(f"Alert: {KNOWN.get(code, code)} is {val}, beyond its threshold ({thr}).")
-        if g["ok"]:
-            L.append("Inside normal ranges: " + ", ".join(KNOWN.get(c, c) for c in g["ok"]) + ".")
-        if g["top"]:
-            L.append("Moved most closely with soybean oil over 20 days: "
-                     + ", ".join(f"{n} {float(r):+.2f}" for n, r, _ in g["top"]) + ".")
-            if g["all_zero"]:
-                L.append("None of them predicted 20-day returns out of sample, so treat this as correlation only.")
-        if g["stale"]:
-            L.append("Data past its freshness limit: "
-                     + "; ".join(f"{_cat_en(k)} ({a} business days, limit {b})" for k, _, a, b in g["stale"][:6]) + ".")
-    L.append("")
-
-    # 3-1. Proposals (gated)
-    L.append("3-1. Proposals")
-    bar: list[str] = []
-    for p in [p for p in data_items if p.get("severity") in ("치명", "높음")][:3]:
-        bar.append(f"- Codex ({SEVERITY[p['severity']]}, {p['id']}): {p.get('file', '')}. {str(p.get('problem', ''))[:200]}"
-                   f" Suggested fix: {str(p.get('fix', ''))[:160]}")
+        head.append(price)
+    ch = _g1_change(today)
+    watch: list[str] = []
+    if ch and ch["prev"]:
+        cur, prev = ch["cur"], ch["prev"]
+        det, why = [], []
+        items = 0
+        changed = 0
+        for code, v in cur["mon"].items():
+            items += 1
+            pv = prev["mon"].get(code)
+            if not pv:
+                changed += 1
+                det.append(f"{KNOWN.get(code, code)}: newly monitored ({v['value']}).")
+                continue
+            try:
+                dv = float(v["value"]) - float(pv["value"])
+            except ValueError:
+                dv = 0.0
+            state = "alert" if v["alert"] else "normal"
+            if v["alert"] != pv["alert"] or dv:
+                changed += 1 if (v["alert"] != pv["alert"] or abs(dv) > 1e-9) else 0
+                det.append(f"{KNOWN.get(code, code)}: {pv['value']} → {_b(v['value'])} ({_sg(dv)}), {state} "
+                           f"against threshold {v['thr']}.")
+                if v["alert"] != pv["alert"]:
+                    why.append(f"{KNOWN.get(code, code)} moved {'past' if v['alert'] else 'back inside'} its threshold "
+                               f"({v['thr']}); the value changed {pv['value']} → {v['value']}.")
+            if v["alert"]:
+                watch.append(f"{KNOWN.get(code, code)} — still beyond its threshold ({v['value']} vs {v['thr']}).")
+        new_top = [c for c in cur["top"] if c not in prev["top"]]
+        gone = [c for c in prev["top"] if c not in cur["top"]]
+        items += len(set(cur["top"]) | set(prev["top"]))
+        changed += len(new_top) + len(gone)
+        if new_top or gone:
+            det.append("Top-10 co-movers: in " + (", ".join(new_top) or "none") + "; out " + (", ".join(gone) or "none") + ".")
+            why.append("Top-10 changes come from the 20-day correlation window rolling forward one day; they are "
+                       "correlations, not predictive weights.")
+        fr = [(k, prev["fresh"].get(k), v) for k, v in cur["fresh"].items() if prev["fresh"].get(k) and prev["fresh"][k] != v]
+        items += len(cur["fresh"])
+        changed += len(fr)
+        for k, a, b in fr:
+            det.append(f"Freshness, {_cat_en(k)}: {_fresh_en(a)} → {_b(_fresh_en(b))}.")
+            if b.startswith(("🚨", "📥")):
+                watch.append(f"{_cat_en(k)} — now {b}; refresh before it weakens G1 inputs.")
+        head.append(f"Changes vs {ch['prev_day']}: {_b(f'{changed}/{items} items')} "
+                    "(threshold variables, top-10 co-movers, data freshness).")
+        sec(P3, "Changes vs the previous report", head + det)
+        sec(P3, "Reasons and grounds", why or ["No threshold crossing or freshness change; small value moves only."])
+    elif ch and ch.get("missing_today"):
+        sec(P3, "Changes vs the previous report", head + [_b(f"No G1 report for today; the latest is {ch['prev_day']}. "
+                                                              "No comparison is shown so old changes are not repeated.")])
+    else:
+        sec(P3, "Changes vs the previous report", head + ["No earlier report to compare with."])
     if g and g.get("all_zero"):
-        bar.append("- Data science: at the 20-day horizon no variable keeps a weight in the Elastic Net "
-                   f"(all top weights are 0 in {g['file']}). Test 1- and 5-day horizons before adding variables.")
+        watch.append("At the 20-day horizon the Elastic Net keeps no variable; read the top list as correlation only.")
+    sec(P3, "Direction for the next day or week", watch[:6])
+
+    # ── 4. 제안 ─────────────────────────────────────────────────────────────────────────
+    P4 = "4. Proposals"
+    data_items = [p for p in props if p.get("kind") == "data"]
+    bar = [f"Codex ({SEVERITY[p['severity']]}, {p['id']}): {p.get('file', '')}. {_clip(p.get('problem', ''), 220)} "
+           f"Suggested fix: {_clip(p.get('fix', ''), 180)}" for p in data_items if p.get("severity") in ("치명", "높음")][:3]
     overdue = [s for s in (g.get("stale", []) if g else []) if s[1].startswith("🚨") and int(s[2]) > 3 * int(s[3])]
-    for k, _, a, b in overdue[:2]:
-        bar.append(f"- Data: {_cat_en(k)} is {a} business days old against a limit of {b}. Refresh the source or replace it.")
-    L += bar or ["Nothing today met the bar for a proposal."]
+    bar += [f"Data: {_cat_en(k)} is {a} business days old against a limit of {b}. Refresh or replace the source."
+            for k, _, a, b in overdue[:2]]
+    sec(P4, "Direction of the daily workflow", bar or ["Nothing today met the bar for a workflow change."])
+    keyless = sorted({src for src, fix in _skipped(res) if "No API key" in fix})
+    manual = [k for k, flag, _a, _b2 in (g.get("stale", []) if g else []) if flag.startswith("📥")]
+    parts = {
+        "Collection": ([f"Collectors with no data: {', '.join(n for n, _ in totals)}."] if totals else [])
+                      + ([f"API keys not configured: {', '.join(keyless)}."] if keyless else []),
+        "Processing and cleaning": [f"Manual uploads due: {', '.join(_cat_en(k) for k in manual[:6])}."] if manual else [],
+        "Preprocessing": [f"{len([x for x in waiting if x.get('kind') == 'semantic'])} dictionary/ontology batches wait "
+                          "for approval."] if any(x.get("kind") == "semantic" for x in waiting) else [],
+        "Analysis": [f"{len([x for x in waiting if x.get('kind') != 'semantic'])} data corrections wait for approval."]
+                    if any(x.get("kind") != "semantic" for x in waiting) else [],
+    }
+    sec(P4, "Needs the final approver's direct action, by part",
+        [f"{_b(k)}: {' '.join(v)}" for k, v in parts.items() if v] or ["Nothing needs your direct action today."])
 
-    notes = _reminders(today)
-    if notes:
-        L += ["", "Notes"] + [f"- {n}" for n in notes]
+    # ── 5. 긴급 ─────────────────────────────────────────────────────────────────────────
+    P5 = "5. Urgent (notes)"
+    urg: list[str] = []
+    fx = _fx_freshness(today)
+    stale = [x for x in fx if x["stale"]]
+    for x in stale:
+        srcs = ", ".join(f"{c} {d:%m-%d}" for c, d in x["src"].items()) or "no source"
+        urg.append(f"{_b('FX ' + x['ccy'] + '/USD is stale')}: latest {x['best'] or 'none'} "
+                   f"({x['age'] if x['age'] is not None else '?'} business days; limit {FX_MAX_BDAYS}). Sources: {srcs}.")
+    ok_fx = [x for x in fx if not x["stale"]]
+    if ok_fx:
+        urg.append("FX current: " + ", ".join(f"{x['ccy']} {x['best']:%m-%d}" for x in ok_fx) + ".")
+    for j in failed:
+        urg.append(f"{_b(STAGE.get(j, (j, ''))[0] + ' 단계 ' + STAGE.get(j, ('', '실패'))[1])} — see part 1.")
+    for name, detail in totals:
+        urg.append(f"{_b(name)} got no data: {detail}.")
+    for h, v in down:
+        urg.append(f"{h} down for {len(v['fail_days'])} runs.")
+    urg += _reminders(today)
+    try:
+        from scripts.lessons_check import check as _lessons
+    except ImportError:
+        try:
+            from lessons_check import check as _lessons
+        except ImportError:
+            _lessons = None
+    try:
+        lc = _lessons(res, today, totals, down, _first_error) if _lessons else None
+    except Exception as e:                               # noqa: BLE001 — 한 구역 문제로 메일을 멈추지 않음
+        lc = None
+        urg.append(f"Lessons check unavailable today ({type(e).__name__}).")
+    lesson_lines: list[str] = []
+    try:
+        _render_lessons(lc, lesson_lines)
+    except Exception as e:                               # noqa: BLE001
+        lesson_lines = [f"Lessons check could not be shown today ({type(e).__name__})."]
+    urg += lesson_lines
+    sec(P5, "Notes", urg)
 
-    return {"subject": subject, "body": "\n".join(L), "failed": bool(failed), "steps": total}
+    # ── 6. 지난 보고 이후 변경(승인자 지시 2026-12-09) ─────────────────────────────────────
+    try:
+        rows, last = _changes(today)
+    except Exception:                                    # noqa: BLE001
+        rows, last = None, None
+    since = [r for r in rows if last is None or str(r.get("date")) > last.isoformat()]
+    sec("6. Updates since the last report",
+        f"Changes since {last.isoformat() if last else 'the first report'} (code, schedule, models, agents, data sources)",
+        [f"{_b(CAT_EN.get(r.get('category'), r.get('category')))} ({r.get('date')}): {r.get('text')}" for r in since]
+        or ["No changes since the last report."]) if rows is not None else sec(
+        "6. Updates since the last report", "Change log",
+        [_b("The change log could not be read today; it will be shown in full in the next report.")])
+
+    # ── 렌더링: 텍스트 + HTML ───────────────────────────────────────────────────────────
+    text: list[str] = []
+    html = [f'<div style="font-family:{FONT};font-size:10pt;line-height:1.5;color:#212121">']
+    last_part = None
+    for part, sub, lines in doc:
+        if part != last_part:
+            text += ["", part]
+            html.append(f'<h2 style="font-family:{FONT};font-size:14pt;font-weight:700;margin:18px 0 6px;'
+                        f'border-bottom:1px solid #BDBDBD;padding-bottom:3px">{_esc(part)}</h2>')
+            last_part = part
+        text.append(f"  {sub}")
+        html.append(f'<h3 style="font-family:{FONT};font-size:12pt;font-weight:700;margin:10px 0 4px">{_esc(sub)}</h3>')
+        html.append(f'<ul style="font-family:{FONT};font-size:10pt;margin:0 0 6px 18px;padding:0">')
+        for ln in lines:
+            text.append(f"  - {_plain(ln)}")
+            html.append(f'<li style="font-family:{FONT};font-size:10pt;margin:2px 0;color:#212121">'
+                        f'{_render_html_inline(ln)}</li>')
+        html.append("</ul>")
+    html.append("</div>")
+    body = "\n".join(text).strip()
+    return {"subject": subject, "body": body,
+            "html": f'<html><head><meta charset="utf-8"></head><body style="margin:0">{"".join(html)}</body></html>',
+            "failed": bool(failed), "steps": total, "fx_stale": [x["ccy"] for x in stale]}

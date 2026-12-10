@@ -1209,9 +1209,9 @@ supply_chain:
 #   · lag_trading_days = 원인 발생 → 가격 반영까지 추정 거래일 (도메인 근거 기반 — 통계 검증 전 추정치)
 #   · 열람용 표는 causal_chains.md — 본 원장이 단일 원천(single source of truth)
 causal_edges_meta:
-  count: 24                        # v3.2 실측 재집계(2026-09-09)
+  count: 26                        # v3.2 실측 재집계(2026-09-09) · 2026-12-09 CE-025·026 후보 추가
   validated: 10
-  candidate: 14
+  candidate: 16
   outcome_nodes: [SBO_INTL_PRICE, KR_IMPORT_CIF]
   evidence_source_types: [research_doc, pdf_span]   # pdf_span은 provenance.yaml EvidenceSpan 계약 준수
 causal_edges:
@@ -1237,7 +1237,7 @@ causal_edges:
     locator: '§2'
     note: 의무혼합·세액공제가 가격 비탄력적 수요를 형성 — 꼬리위험 확대
 - edge_id: CE-002
-  label_ko: 인도네시아 바이오디젤 의무 확대(B40 → B50, 2026-07-01 시행) → CPO 내수 증가·수출 감소 → 스프레드 축소 → SBO 대체 수요 감소
+  label_ko: 인도네시아 바이오디젤 의무 확대(B40 → B50, 2026-07-01 시행) → CPO 내수 증가·수출 감소 → SBO−CPO 가격 차 축소 → 팜유에서 대두유로의 전환 수요 증가 → 대두유 상승 압력(조건부)
   label_note: 2026-09-25 B50 시행 반영(A-281) — cause 노드명 ID_B40_MANDATE는 DAG 참조 보존을 위해 유지
   category: 정책·규제
   cause: {node: ID_B40_MANDATE, entity_terms: [TERM-071]}
@@ -1245,9 +1245,10 @@ causal_edges:
   - {node: CPO_DOMESTIC_USE_UP, relation: CAUSES_MECHANISM}
   - {node: CPO_EXPORT_DOWN, relation: PROPAGATES_TO}
   - {node: CPO_SBO_SPREAD_NARROW, relation: PROPAGATES_TO}
-  - {node: SBO_SUBSTITUTION_DEMAND_DOWN, relation: PROPAGATES_TO}
+  - {node: SBO_SUBSTITUTION_DEMAND_UP, relation: PROPAGATES_TO}
   outcome: {node: SBO_INTL_PRICE, relation: MECHANISM_AFFECTS_OUTCOME}
-  direction: DOWN
+  direction: UP
+  direction_note: '2026-12-09 승인자 승인(SEM-SHIFT-01) — 종전 DOWN은 대체재 논리(교차가격탄력성 양수)와 CE-014(해바라기유 공급 차단 → SBO 대체 수요 증가 → 상승)·CE-015(스프레드 확대 → 팜유 전환 → 하락)의 거울 관계에 모순. 팜유 공급 축소는 대두유 수요를 늘리는 방향. 크기는 조건부: 2020년 이후 공행성 약화(CE-015 해석 규칙)와 일간 Granger에서 SBO가 팜유를 선행(역방향 p≈0, 팜→SBO p=0.19~0.28)하므로 일간 전이는 약하고 월 단위 실물 전환(수입국 조달 변경)으로 나타남. 상관(동시 r≈0.4)은 원유·식물성유지 공통 요인 몫이 커 인과 근거로 쓰지 않음'
   lag_trading_days: {min: 20, max: 90}
   lag_basis: 의무 시행 → CPO 수출 물량 반영까지 1~4개월
   indicators: [BIODIESEL_POLICY_SENTIMENT, CPO_SBO_SPREAD]
@@ -1277,6 +1278,10 @@ causal_edges:
     locator: 'USDA FAS GAIN ID2026-0048 (2026-12-03) p.3'
     exact_quote: 'Post maintains its MY 2026/27 palm oil domestic use forecast at 25.3 MMT, 11 percent higher than 2025/26 on increased biodiesel use.'
     note: 'B50으로 팜유 내수가 11% 늘고 수출이 20% 줄 전망. CE-002의 앞 두 단계(CPO 내수 증가·수출 감소)를 명시적으로 뒷받침하며, 마지막 SBO 단계는 다루지 않음 — 원문 https://apps.fas.usda.gov/newgainapi/api/Report/DownloadReportByFileName?fileName=Oilseeds%20and%20Products%20Update_Jakarta_Indonesia_ID2026-0048 (GAIN 백필 2026-12-07 · 후보 근거, 엣지 상태 불변)'
+  - source_type: research_doc
+    ref: docs/research_desk/2026-12/sem_shift01_verification_2026_12_09.md
+    locator: '§2~§4 — 2022 인니 수출 금지 자연실험·Granger·상대가격 충격 표'
+    note: '방향 재검증(SEM-SHIFT-01): 금지 시행 주 팜유(USD) −8.9%·SBO +0.7%로 SBO−팜 가격 차 +325 → +483 USD/t 확대, 해제 발표 주 SBO −1.2%·팜 +3.9%로 +303 복귀 — 팜 공급 경로 변화가 SBO 상대가격을 올리는 방향과 정합. 단 발표 주는 둘 다 +9~10%(공통 충격)라 분리 불가. 엣지 상태는 candidate 유지(시장 분석 관점의 도메인 검증 대기)'
 - edge_id: CE-003
   label_ko: 아르헨티나 수출세 인상 → 수출 채산성 악화 → 글로벌 공급 감소 → 국제가 상승
   category: 정책·규제
@@ -1993,6 +1998,74 @@ causal_edges:
       locator: 'Fousekis·Grigoriadis 2025, Modern Finance 3(3), p.5·p.9 (doc16)'
       exact_quote: 'fluctuated between 25 and 35 per cent until 2020; it rose precipitously in 2021 and 2022'
       note: '배경 — 2021년 이후 oilshare ≈40%·대두유–대두박 상관 최저 −0.5: 압착 수익이 대두유에 쏠려 대두박가 압박이 구조화. 미국 선물 지표라 한국 압착 마진의 직접 대리 금지, 한국 실측과 병기 (R-046 · 2026-11-19 승인)'
+# 2026-12-09 승인 반영(Codex 2026-12-08-S SEM-CHAIN-01·02) — 후보 엣지, 도메인 검증 대기
+- edge_id: CE-025
+  label_ko: 중국 대두박 수요 주도 압착·대두유 내수 둔화 → 중국 대두유 수출 잉여 증가(MY2026/27 사상 최대 1.35백만 톤 전망) → 아시아 시장 중국산 오퍼 경쟁 증가 → 아시아 도착 대두유 하락 압력(조건부)
+  category: 시장 구조
+  cause: {node: CN_MEAL_LED_CRUSH_SBO_SURPLUS, entity_terms: [TERM-247, TERM-033]}
+  mechanisms:
+  - {node: CN_SBO_EXPORT_SURPLUS_UP, relation: CAUSES_MECHANISM}
+  - {node: ASIA_CN_SBO_OFFER_COMPETITION_UP, relation: PROPAGATES_TO}
+  outcome: {node: SBO_INTL_PRICE, relation: MECHANISM_AFFECTS_OUTCOME}
+  outcome_scope: '아시아 도착(CFR/CIF) 대두유 — 중국산 오퍼와 경합하는 시장(인도·한국 등). 국제 선물가 전체가 아님'
+  direction: DOWN
+  link_type: '인과 후보(공급 경로) — 대두박은 대두유의 연산품(joint product)이지 보완재가 아님: 대두박 수요가 압착을 이끌면 대두유가 부수적으로 늘어 공급 측으로 작용함(TERM-247 해석 규칙·D-031과 정합). 상관만으로 세운 고리 아님'
+  lag_trading_days: {min: 20, max: 120}
+  lag_basis: 수출 전망(MY2026/27, 10~9월) → 월별 선적·오퍼 반영 1~6개월 (INFERENCE — 실측 미검증)
+  indicators: [PSD_SOY_CRUSH, KR_CUSTOMS_SBO_IMPORT]
+  status: candidate
+  validated_by: []
+  domain_mechanism_ref: null
+  interpretation_rules:
+  - '같은 보고서가 MY2026/27 압착을 106백만 톤으로 MY2025/26 추정치 108백만 톤과 비슷하거나 조금 낮게 전망한다(보고서 표현은 "비슷"). 수출 증가(1,080 → 1,350천 톤)는 압착 증가가 아니라 대두유 내수 둔화와 재고 감소(기말재고 2,022 → 1,566천 톤)에 일부 기대므로, 재고 감소분이 소진되면 고리가 약해진다.'
+  - '비교 기간은 MY2025/26 PSD 실적 대 MY2026/27 Post 전망이다. USDA 공식 MY2026/27 수출은 1,000천 톤이고 CASDE·민간 압착 전망과의 괴리가 크므로 Post 수치를 단일 근거로 확정하지 않는다.'
+  - '하락 압력은 중국산 대두유가 실제로 경합하는 도착 시장에만 적용한다. 인도 등 주력 수입국의 관세·조달 변화가 같은 시기에 있으면 분리해 판정한다.'
+  evidence:
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/11/Summary/_monthly_bullets.md'
+    locator: '## China - People''s Republic of — Oilseeds and Products Update (CH2026-0139, 2026-11-04) [P1-04 공급망] p.1, p.29'
+    exact_quote: 'Post는 대두박 중심 압착 확대와 대두유 내수 둔화로 MY2026/27 중국 대두유 수출이 사상 최대인 1.35백만 톤에 이를 것으로 전망함.'
+    note: '같은 항목에 PSD MY2025/26 수출 1,080천 톤·USDA 공식 MY2026/27 1,000천 톤·Post 생산 19,843천 톤·기말재고 2,022 → 1,566천 톤 명시'
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Oilseeds/2026/11/Summary/_monthly_bullets.md'
+    locator: '## China - People''s Republic of — Oilseeds and Products Update (CH2026-0139) [P1-04 공급망] p.7, p.12'
+    exact_quote: 'MY2026/27 대두 압착은 106백만 톤으로 MY2025/26 추정치 108백만 톤과 비슷해 대두박 수요 증가가 제한적임을 반영함'
+    note: '반대 방향 근거 — 압착이 전년 대비 늘지 않음. 수출 증가는 재고 감소에 일부 의존(INFERENCE). 같은 보고서 [C-04 문서] 항목은 CASDE(압착 94백만 톤)와의 큰 괴리를 기록'
+- edge_id: CE-026
+  label_ko: 아르헨티나 대두유 수출세 단계 인하(Decree 423/2026) → 다른 비용이 같을 때 수출 순수취가격 상승 → 인하 시행 이후 대두유 수출 오퍼 증가 → 아르헨티나 FOB 대두유 하락 압력(조건부)
+  category: 정책·규제
+  cause: {node: AR_SBO_EXPORT_TAX_CUT_SCHEDULED, entity_terms: [TERM-254, TERM-105]}
+  mechanisms:
+  - {node: AR_SBO_NET_EXPORT_RETURN_UP, relation: CAUSES_MECHANISM}
+  - {node: AR_SBO_EXPORT_OFFERS_UP, relation: PROPAGATES_TO}
+  outcome: {node: SBO_INTL_PRICE, relation: MECHANISM_AFFECTS_OUTCOME}
+  outcome_scope: '아르헨티나 FOB(Up River) 대두유 — 국제 선물가 전체가 아님'
+  direction: DOWN
+  link_type: '인과 후보(수출 채산성 경로) — 수출세는 수출 가격과 국내 가격 사이의 쐐기이므로 인하 시 수출 순수취가격이 오르는 생산·거래 메커니즘. CE-003(인상 → 상승)의 역방향 작동이며 상관만으로 세운 고리 아님'
+  effective_schedule:   # TERM-254 components와 동일 일정 — 발표일과 시행일 분리
+    announced: '2026-06-03(Decree 423/2026)'
+    steps:
+    - {rate: '22.5%', as_of: '2026-07', status: 현행}
+    - {path: '2027-01부터 월별 인하', status: 예정}
+    - {rate: '19.5%', effective_by: '2027-12', status: 예정}
+    - {rate: '14.0%', effective_by: '2028-12', status: 예정}
+  lag_trading_days: {min: 5, max: 40}
+  lag_basis: 각 인하 단계 시행일 기준 → 수출 계약·선적 반영 1~8주(CE-003과 같은 기준). 발표일(2026-06-03) 기준 아님
+  indicators: [ARG_EXPORT_TAX_SENTIMENT]
+  status: candidate
+  validated_by: []
+  domain_mechanism_ref: '§5 환율 경로 (수출세가 실질 신호)'
+  interpretation_rules:
+  - '하락 압력은 각 단계의 시행일 이후에만 적용한다. 예정 단계를 이미 시행된 사실로 쓰지 않는다.'
+  - '인하 예고 기간에는 수출업체가 낮은 세율을 기다리며 판매를 미루거나(사일로백 보관 여력 — CE-003 근거), 반대로 선판매 계약이 이미 체결돼 있으면 시행 직후 오퍼 증가가 작게 나타날 수 있다. 크기와 시점은 선판매·농가 출하 진도를 확인한 뒤 판정한다.'
+  - '대두 원곡 수출세도 같은 기간 24.0% → 21.0% → 15.0%로 낮아지므로, 원곡 수출이 압착 원료와 경쟁하면 대두유 공급 증가 폭이 줄어든다. 대두유 단독 효과로 읽지 않는다.'
+  - '같은 원천(GAIN AR2026-0013)의 세율 일정은 TERM-254 components에 한 번만 기록하고 이 엣지는 그 일정을 참조한다.'
+  evidence:
+  - source_type: research_doc
+    ref: 'data/raw/USDA/FAS/GAIN/Biofuels/2026/08/Summary/_monthly_bullets.md'
+    locator: '## Argentina — Biofuels Annual (AR2026-0013, 2026-08-20) [P1-02 지정학] p.14–15'
+    exact_quote: '대두유 수출세가 22.5%(2026년 7월)에서 19.5%(2027년 12월), 14.0%(2028년 12월)로'
+    note: '같은 문장 뒷부분에 대두 24.0% → 21.0% → 15.0% 병행 인하. 관보 원문 확인 전까지 GAIN 서술 기준(CE-003 evidence의 공식 일정 기록과 일치)'
 
 non_causal_correlations:
   note: 상관은 높으나 인과 경로가 없는 것으로 확정된 조합 — 인과엣지 등록 금지(S-1)

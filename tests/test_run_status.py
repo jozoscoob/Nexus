@@ -95,3 +95,26 @@ def test_exception_propagates_and_return_value_kept(status_dir: Path) -> None:
 
 def test_record_outside_run_is_noop(frames: dict) -> None:
     assert rs.track("X", frames["ok"]) is frames["ok"]   # 데코레이터 밖 호출 — 예외 없이 통과
+
+
+def test_total_failure_flagged_without_exit_change(status_dir: Path, frames: dict, capsys) -> None:
+    """C9(2026-12-09): 성공 원천 0이면 전량 실패로 표시하되 정상 반환(후속 단계 무영향)."""
+    @rs.report_sources("dead")
+    def run() -> int:
+        rs.record("A", error="HTTP 503")
+        rs.track("B", frames["empty"])
+        return 0
+
+    assert run() == 0
+    out = capsys.readouterr().out
+    assert "[오류] dead 원천 요약: 전량 실패" in out
+    assert _summary(status_dir, "dead")["total_failure"] is True
+
+
+def test_skipped_only_is_not_total_failure(status_dir: Path, frames: dict) -> None:
+    @rs.report_sources("keyless")
+    def run() -> None:
+        rs.track("C", frames["empty"], optional=True)
+
+    run()
+    assert _summary(status_dir, "keyless")["total_failure"] is False

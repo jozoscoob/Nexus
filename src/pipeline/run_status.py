@@ -55,7 +55,11 @@ def summarize(connector: str, records: list[dict[str, Any]],
     """원천 기록 → 요약 dict(집계·원천 목록·실행 오류)."""
     count = {k: sum(r["status"] == k for r in records)
              for k in ("ok", "empty", "failed", "skipped")}
+    # C9(2026-12-09 승인): 전량 실패 = 성공 원천 0 + (실패·행 없음 ≥1 또는 실행 중단). 건너뜀만 있으면 아님.
+    #   종료 코드는 바꾸지 않는다(후속 단계 무영향) — 상태 파일·작업 결과·메일에서만 드러낸다.
+    total_failure = count["ok"] == 0 and (count["failed"] + count["empty"] > 0 or bool(run_error))
     return {"connector": connector,
+            "total_failure": total_failure,
             "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "sources_ok": count["ok"], "sources_empty": count["empty"],
             "sources_failed": count["failed"], "sources_skipped": count["skipped"],
@@ -72,7 +76,9 @@ def format_line(summary: dict[str, Any]) -> str:
     empty = [r["source"] for r in summary["sources"] if r["status"] == "empty"]
     failed = [r["source"] for r in summary["sources"] if r["status"] == "failed"]
     bad = bool(empty or summary["run_error"])
-    line = (f"[{'경고' if bad else '정보'}] {summary['connector']} 원천 요약: 성공 {summary['sources_ok']} · "
+    level = "오류" if summary.get("total_failure") else ("경고" if bad else "정보")
+    head = "전량 실패(후속 단계는 계속) — " if summary.get("total_failure") else ""
+    line = (f"[{level}] {summary['connector']} 원천 요약: {head}성공 {summary['sources_ok']} · "
             f"행 없음 {summary['sources_empty']} · 실패 {summary['sources_failed']} · "
             f"건너뜀 {summary['sources_skipped']} · 총 {summary['rows_total']:,}행")
     if empty:

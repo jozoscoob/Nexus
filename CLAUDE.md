@@ -7,7 +7,7 @@
 
 ## §BOOT — Session Start Protocol
 1. Read `README.md §QR` — confirm commodity scope (soybean oil only), goal IDs (G1/G2/G3), human gate.
-2. Scan `MEMORY.md` — check for known pitfalls before starting any modeling or pipeline task.
+2. Scan `MEMORY.md` and `config/lessons_register.yaml` (지속 학습 등록부 — 예상 밖 결과의 원인·조치) before starting any modeling or pipeline task.
 3. Load the path-scoped rule file from §4 **only if** your task falls within that module's directory.
 4. State the active task and the rule sections you are applying before writing any code.
 5. If the task instruction is ambiguous: ask one focused clarifying question before executing.

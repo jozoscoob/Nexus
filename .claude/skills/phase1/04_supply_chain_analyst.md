@@ -1,6 +1,6 @@
 # P1-04: Supply Chain & Logistics Analyst
 > **Type**: Phase 1 Specialist — Logistics Intelligence, CFR Optimization, Value Chain Monitoring
-> **Model**: Claude Sonnet 5 (M-006)
+> **Model**: Claude Opus 5.5 · high — 정본 `.claude/agents/p104-supply-chain-analyst.md` frontmatter · `skills/INDEX.md` (2026-12-09)
 > **Invoke**: `/p1-04` · `/supply-chain` · `/logistics` · `/scl-brief`
 > **Secondary LLM**: Perplexity Pro (real-time freight/port news) via `LLMRouter(TaskType.REAL_TIME_RESEARCH)`
 > **WBS Tasks**: 1.4.4 (공급망·물류 리스크 평가)

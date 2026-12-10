@@ -185,6 +185,10 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
     "FX_BRL_":   ReleaseRule("immediate", lag_days=1, revises=False,
                              note="업로드 BRL/USD 일별 — 당일 확정·익영업일 공개(FRED와 동일 규약)"),
     # 2026-11-20: 원/달러 일별(yfinance KRW=X) — FRED DEXKOUS는 주 1회 일괄 게시라 화면 환율이 최대 1주 정체됨
+    # 2026-12-09: ECB 기준환율 교차 환산(통화 per USD) — 매 영업일 16:00 CET 공개, 개정 없음.
+    #   FRED DEX와 같은 보수 규약(익영업일 사용). 당일 폴백용(승인자 지시 — 환율 매일 최신).
+    "FX_ECB_":   ReleaseRule("immediate", lag_days=1, revises=False,
+                             note="ECB 기준환율(EUR 교차 환산) — 당일 16:00 CET 확정·익영업일 사용"),
     "FX_KRW_":   ReleaseRule("immediate", lag_days=1, revises=False,
                              note="원/달러 일별 시세 — 당일 확정·익영업일 사용(FRED DEX와 같은 보수 규약)"),
     "FEDFUNDS":  ReleaseRule("monthly_on_day", day=8,
@@ -380,12 +384,45 @@ def revision_status(indicator_code: str) -> str:
     return "none"
 
 
+# 행별 원천명(source_name) → 규칙 키. 원천명이 규칙 접두사와 다르게 적히는 커넥터용(2026-12-09 C1 승인).
+#   예: production 파일은 USDA_NASS·NASA_POWER·FAOSTAT·USDA_FAS_ESR 행이 섞여 있는데 파일 단위로
+#   source="PRODUCTION"을 넘겨 규칙을 못 찾고 기본 1일 지연이 적용됐다(NASS 연간 생산량 약 3개월 선반영).
+SOURCE_RULE_ALIASES: dict[str, str] = {
+    "USDA_NASS": "NASS_",
+    "NASA_POWER": "NASA_POWER",
+    "FAOSTAT": "FAOSTAT_",
+    "USDA_FAS_ESR": "ESR_",
+}
+
+
 def rule_for(indicator_code: str, source_name: str = "") -> ReleaseRule:
     """지표코드(우선) → 소스명 순으로 가장 긴 접두사 규칙을 찾는다."""
     for key in sorted(RELEASE_RULES, key=len, reverse=True):
         if indicator_code.startswith(key) or (source_name and source_name.startswith(key)):
             return RELEASE_RULES[key]
+    alias = SOURCE_RULE_ALIASES.get(source_name)
+    if alias in RELEASE_RULES:
+        return RELEASE_RULES[alias]
     return _DEFAULT_RULE
+
+
+def _rules_by_row(codes: pd.Series, src: str, row_src: pd.Series | None) -> list[ReleaseRule]:
+    """행별 규칙. 파일 단위 source로 규칙을 못 찾은 지표(기본 규칙)만 행의 source_name으로 다시 찾는다
+    — 이미 규칙이 잡힌 지표는 그대로 둔다(변경 범위 최소화)."""
+    by_code = {c: rule_for(c, src) for c in codes.unique()}
+    if row_src is None:
+        return [by_code[c] for c in codes]
+    cache: dict[tuple[str, str], ReleaseRule] = {}
+    out: list[ReleaseRule] = []
+    for c, rs in zip(codes, row_src):
+        rule = by_code[c]
+        if rule is _DEFAULT_RULE and rs:
+            key = (c, rs)
+            if key not in cache:
+                cache[key] = rule_for(c, rs)
+            rule = cache[key]
+        out.append(rule)
+    return out
 
 
 def _release_for(ev: pd.Timestamp, rule: ReleaseRule) -> pd.Timestamp:
@@ -460,30 +497,31 @@ def attach_asof(
     codes = out.get("indicator_code", pd.Series([""] * len(out), index=out.index)).astype(str)
     src = str(source or "")
 
-    # 지표코드가 소수 종류뿐이므로 코드 단위로 규칙을 한 번만 조회한다(행별 조회는 낭비)
-    rules = {c: rule_for(c, src) for c in codes.unique()}
+    # 규칙: 지표코드 → 파일 단위 source → (못 찾으면) 행별 source_name (C1, 2026-12-09)
+    row_src = out["source_name"].fillna("").astype(str) if "source_name" in out.columns else None
+    row_rules = _rules_by_row(codes, src, row_src)
 
-    out["period_end"] = [
-        _period_end_for(e, rules[c]) for e, c in zip(ev, codes)
-    ]
+    out["period_end"] = [_period_end_for(e, r) for e, r in zip(ev, row_rules)]
     # 우선순위: ①명시 전달 release_series ②**원천이 이미 제공한 release_time**(FRED ALFRED
     # 등 실측 게시일 — 추정 규칙보다 항상 우선) ③접두사 규칙 추정
-    estimated = pd.Series([_release_for(e, rules[c]) for e, c in zip(ev, codes)], index=out.index)
+    estimated = pd.Series([_release_for(e, r) for e, r in zip(ev, row_rules)], index=out.index)
     if release_series is not None:
-        rel = pd.to_datetime(release_series, errors="coerce")
-        if hasattr(rel.dtype, "tz") and rel.dt.tz is not None:
-            rel = rel.dt.tz_localize(None)
-        out["release_time"] = pd.Series(rel.values, index=out.index).fillna(estimated)
+        rel = pd.to_datetime(release_series, utc=True, errors="coerce").dt.tz_localize(None)   # 오프셋 혼재도 UTC로
+        rel = pd.Series(rel.values, index=out.index)
+        out["release_time"] = rel.fillna(estimated)
+        out["release_time_estimated"] = rel.isna()
     elif "release_time" in df.columns:
-        existing = pd.to_datetime(out["release_time"], errors="coerce")
-        if hasattr(existing.dtype, "tz") and existing.dt.tz is not None:
-            existing = existing.dt.tz_localize(None)
+        existing = pd.to_datetime(out["release_time"], utc=True, errors="coerce").dt.tz_localize(None)   # 오프셋 혼재도 UTC로
         n_kept = int(existing.notna().sum())
         if n_kept:
             print(f"[as-of] 원천 제공 발표일 {n_kept:,}건 보존(추정 규칙 미적용)")
         out["release_time"] = existing.fillna(estimated)
+        out["release_time_estimated"] = existing.isna()
     else:
         out["release_time"] = estimated
+        out["release_time_estimated"] = True
+    # C2 대안(2026-12-09 승인): release_time이 원천 실측(ALFRED 게시일 등)인지 규칙 추정인지 표시.
+    #   추정 발표일보다 이른 수집 시각 캡(아래)은 의도된 설계 — 이 열로 '추정'임을 드러내고 행은 지우지 않는다.
 
     # available_at = release_time + 수집 지연. 누수 방지를 위해 event_time보다 이르지 않게 강제
     avail = pd.to_datetime(out["release_time"]) + pd.Timedelta(days=ingest_lag_days)
@@ -511,8 +549,8 @@ def attach_asof(
         #        지연 '추정'(lag_days 종류: ESR·ERA5·USDM)은 수집 시점으로 캡한다. 고정 +1일은
         #        오전 발사 런(05:52 UTC)에서 ESR 행을 '내일' 날짜로 남겨 품질 테스트를 깨뜨렸다.
         allow = pd.Series(
-            [pd.Timedelta(days=1) if (rules[c].kind == "immediate" and rules[c].lag_days >= 1)
-             else pd.Timedelta(0) for c in codes], index=out.index)
+            [pd.Timedelta(days=1) if (r.kind == "immediate" and r.lag_days >= 1)
+             else pd.Timedelta(0) for r in row_rules], index=out.index)
         overshoot = ing.notna() & ~forecast & (avail > ing + allow)
         avail = avail.mask(overshoot, ing)
     out["available_at"] = avail

@@ -46,6 +46,8 @@ STATE_DIR = Path(os.environ.get("GAIN_STATE_DIR", str(GAIN_DIR / ".fetch_state")
 STATE_PATH = STATE_DIR / "state.json"
 CATALOG_PATH = STATE_DIR / "catalog.csv"
 MANIFEST_PATH = GAIN_DIR / "gain_pdf_manifest.csv"
+GAIN_REL = "data/raw/USDA/FAS/GAIN"
+MAX_REL_PATH = 190   # 저장소 기준 상대 경로 상한(PC 저장소 루트 약 55자 + 190 < Windows 260자)
 
 SITE_BUNDLE = "https://gain.fas.usda.gov/main-es2018.js"
 API_BASE = "https://apps.fas.usda.gov/newgainapi"
@@ -53,6 +55,32 @@ DOWNLOAD_URL = API_BASE + "/api/Report/DownloadReportByFileName?fileName={name}"
 # GAIN 분류 ID → 저장 폴더 (Lookup/GetReportCategories 실측 2026-12-07)
 CATEGORIES: dict[str, int] = {"Oilseeds": 29, "Biofuels": 34}
 CATEGORY_LABELS: dict[str, str] = {"Oilseeds and Products": "Oilseeds", "Biofuels": "Biofuels"}
+
+# 참고 카테고리(승인자 승인 2026-12-09) — Commodities/{폴더}/YYYY/MM/ 에 저장. 우선순위 순서(앞이 우선).
+#   규칙: all = 전량 · countries = 한국·중국·주요 대두유 수입국만 · keyword = 제목이 대두유·무역조치 키워드일 때만.
+#   한 보고서는 한 곳에만 둔다 — Oilseeds/Biofuels 분류가 붙은 보고서는 핵심 폴더 소관이라 여기서 받지 않는다.
+#   선정 근거: docs/operations/gain_commodities_2026_12_09.md (2026-07-01~12-09 발행분 실측 스캔)
+COMMODITY_CATEGORIES: list[tuple[str, str, int, str]] = [
+    # (GAIN 분류명, 저장 폴더, 분류 ID, 선별 규칙)
+    ("Trade Policy Monitoring", "Trade Policy Monitoring", 38, "all"),
+    ("Country/Regional FTA's", "Country and Regional FTAs", 36, "all"),
+    ("Grain and Feed", "Grain and Feed", 27, "countries"),
+    ("Agricultural Situation", "Agricultural Situation", 46, "countries"),
+    ("Agriculture in the News", "Agriculture in the News", 45, "keyword"),
+    ("Policy and Program Announcements", "Policy and Program Announcements", 44, "keyword"),
+    ("Trade Policy Incident Report", "Trade Policy Incident Report", 37, "keyword"),
+    ("WTO Notifications", "WTO Notifications", 39, "keyword"),
+]
+# 주요 대두유 수입국: PSD 'Oil, Soybean' 수입량 2024/25~2026/27 평균 상위 10(Others 제외, 2026-12-09 실측)
+IMPORTER_COUNTRIES: frozenset[str] = frozenset({
+    "South Korea", "China", "India", "Bangladesh", "EU", "Morocco", "Peru", "Canada", "Algeria", "Colombia",
+})
+# keyword 규칙: 대두유·경쟁 유지·바이오연료·무역조치(관세·할당·세이프가드) 제목만
+COMMODITY_KEYWORDS = re.compile(
+    r"soy|vegetable oil|edible oil|oilseed|palm|rapeseed|canola|sunflower|biodiesel|biofuel|renewable diesel|"
+    r"tariff|quota|\btrq\b|duty|duties|safeguard|retaliat|section 301|export ban|import ban|crush",
+    re.I)
+COMMODITY_ROOT = "Commodities"
 
 HTTP_TIMEOUT_S = 90
 MAX_RETRIES = 3
@@ -138,13 +166,29 @@ def search(client: httpx.Client, token: str, cat_id: int, since: date, until: da
     return out
 
 
-def folder_for(report: dict, searched: str) -> str:
-    """보고서 분류 목록에서 Biofuels/Oilseeds 중 먼저 나오는 쪽 — 없으면 검색한 분류."""
+def core_label(report: dict) -> str | None:
+    """보고서 분류 목록에서 Biofuels/Oilseeds 중 먼저 나오는 쪽(없으면 None)."""
     for part in str(report.get("reportCategory") or "").split(";"):
         label = CATEGORY_LABELS.get(part.strip())
         if label:
             return label
-    return searched
+    return None
+
+
+def folder_for(report: dict, searched: str) -> str:
+    """핵심 분류가 붙어 있으면 그 폴더 — 없으면 검색한 분류(참고 카테고리는 Commodities/…)."""
+    return core_label(report) or searched
+
+
+def commodity_accepts(rule: str, report: dict) -> bool:
+    """참고 카테고리 선별 규칙 적용."""
+    if rule == "all":
+        return True
+    if rule == "countries":
+        return clean_country(str(report.get("countryName") or "")) in IMPORTER_COUNTRIES
+    if rule == "keyword":
+        return bool(COMMODITY_KEYWORDS.search(str(report.get("reportName") or "")))
+    return False
 
 
 def clean_country(name: str) -> str:
@@ -252,7 +296,41 @@ def write_catalog(state: dict) -> None:
         w.writerows(rows)
 
 
-def run(since: date, until: date, budget_s: float, dry_run: bool) -> int:
+def collect(client: httpx.Client, token: str, since: date, until: date,
+            scope: str) -> tuple[dict[str, tuple[dict, str]], dict[str, int]]:
+    """검색 → {reportId: (보고서, 저장 폴더)}. 참고 카테고리는 우선순위·선별 규칙·핵심 폴더 제외를 적용."""
+    results: dict[str, tuple[dict, str]] = {}
+    skipped = {"core": 0, "rule": 0}
+    if scope in ("core", "all"):
+        for folder, cat_id in CATEGORIES.items():
+            for rep in search(client, token, cat_id, since, until):
+                rid = rep.get("reportId") or rep.get("fileName")
+                if rid and rid not in results:
+                    results[rid] = (rep, folder)
+    if scope in ("commodities", "all"):
+        for _name, folder, cat_id, rule in COMMODITY_CATEGORIES:   # 우선순위 순 — 먼저 받은 쪽이 폴더 결정
+            try:
+                reps = list(search(client, token, cat_id, since, until))
+            except (RuntimeError, ValueError, KeyError) as e:
+                # 참고 카테고리 한 곳 실패가 핵심(Oilseeds·Biofuels) 결과를 버리지 않게 격리
+                skipped["ref_error"] = skipped.get("ref_error", 0) + 1
+                print(f"[경고] GAIN 참고 카테고리 '{_name}' 조회 실패 — 건너뜀(핵심 결과는 유지): {e}")
+                continue
+            for rep in reps:
+                rid = rep.get("reportId") or rep.get("fileName")
+                if not rid or rid in results:
+                    continue
+                if core_label(rep):          # Oilseeds/Biofuels 소관 — 핵심 수집이 받음
+                    skipped["core"] += 1
+                    continue
+                if not commodity_accepts(rule, rep):
+                    skipped["rule"] += 1
+                    continue
+                results[rid] = (rep, f"{COMMODITY_ROOT}/{folder}")
+    return results, skipped
+
+
+def run(since: date, until: date, budget_s: float, dry_run: bool, scope: str = "all") -> int:
     state = load_state()
     budget = Budget(budget_s)
     started = datetime.now().isoformat(timespec="seconds")
@@ -265,30 +343,31 @@ def run(since: date, until: date, budget_s: float, dry_run: bool) -> int:
                       headers={"User-Agent": USER_AGENT}) as client:
         try:
             token = get_token(client)
-            results: dict[str, tuple[dict, str]] = {}
-            for folder, cat_id in CATEGORIES.items():
-                for rep in search(client, token, cat_id, since, until):
-                    rid = rep.get("reportId") or rep.get("fileName")
-                    if rid and rid not in results:
-                        results[rid] = (rep, folder)
+            results, skipped = collect(client, token, since, until, scope)
         except (RuntimeError, ValueError, KeyError) as e:
             print(f"[경고] GAIN 수집 건너뜀 — {e}. 다음 실행에서 같은 기간을 다시 조회함(비치명)")
             state["last_error"] = {"at": started, "error": str(e)}
             save_state(state)
             return 0
-        print(f"[정보] GAIN 검색 {since}~{until}: {len(results)}건 (분류 {', '.join(CATEGORIES)})")
+        print(f"[정보] GAIN 검색 {since}~{until}: {len(results)}건 (범위 {scope}) — 참고 카테고리 제외: "
+              f"핵심 폴더 소관 {skipped['core']} · 선별 규칙 밖 {skipped['rule']}"
+              + (f" · 조회 실패 {skipped['ref_error']}곳" if skipped.get("ref_error") else ""))
         by_sha, by_name = existing_index(state)
         known: dict[str, dict] = state.setdefault("reports", {})
         pending: list[str] = state.setdefault("pending_post", [])
         for rid, (rep, searched) in sorted(results.items(), key=lambda kv: kv[1][0].get("publishDate") or ""):
             counts["found"] += 1
             pub = datetime.fromisoformat(str(rep.get("publishDate"))[:19])
-            folder = folder_for(rep, searched)
+            folder = searched if searched.startswith(COMMODITY_ROOT) else folder_for(rep, searched)
             raw_country = str(rep.get("countryName") or "")
             country = clean_country(raw_country)
             title = clean_title(str(rep.get("reportName") or ""), country, raw_country)
             stem = f"{pub:%y.%m}_{country}_{title}"
-            rel = f"data/raw/USDA/FAS/GAIN/{folder}/{pub:%Y}/{pub:%m}/{stem}.pdf"
+            over = len(f"{GAIN_REL}/{folder}/{pub:%Y}/{pub:%m}/Summary/{stem}.codex.md") - MAX_REL_PATH
+            if over > 0:      # PC(Windows) 경로 260자 상한 — 요약 파일 기준으로 제목만 줄임
+                title = title[:max(20, len(title) - over)].rstrip(" .")
+                stem = f"{pub:%y.%m}_{country}_{title}"
+            rel = f"{GAIN_REL}/{folder}/{pub:%Y}/{pub:%m}/{stem}.pdf"
             url = DOWNLOAD_URL.format(name=quote(str(rep.get("fileName") or ""), safe=""))
             rec = {"report_id": rid, "report_number": rep.get("reportNumber") or "",
                    "publish_date": str(rep.get("publishDate"))[:19], "folder": folder,
@@ -360,11 +439,14 @@ def run(since: date, until: date, budget_s: float, dry_run: bool) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="USDA FAS GAIN Biofuels·Oilseeds 보고서 수집")
+    ap = argparse.ArgumentParser(description="USDA FAS GAIN 보고서 수집(Biofuels·Oilseeds + 참고 카테고리)")
     ap.add_argument("--since", help="발행일 시작(YYYY-MM-DD). 생략 시 직전 성공일 -14일")
     ap.add_argument("--until", help="발행일 끝(YYYY-MM-DD). 생략 시 오늘")
     ap.add_argument("--budget-s", type=float, default=float(os.environ.get("GAIN_BUDGET_S", DEFAULT_BUDGET_S)))
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--scope", choices=("all", "core", "commodities"),
+                    default=os.environ.get("GAIN_SCOPE", "all"),
+                    help="all=핵심+참고(기본) · core=Biofuels·Oilseeds만 · commodities=참고 카테고리만")
     ap.add_argument("--write-manifest", action="store_true",
                     help="디스크 GAIN PDF 해시 목록만 생성(PC 전용)")
     a = ap.parse_args()
@@ -378,7 +460,7 @@ def main() -> int:
         since = date.fromisoformat(state["last_success_until"]) - timedelta(days=OVERLAP_DAYS)
     else:
         since = date.fromisoformat(DEFAULT_SINCE)
-    return run(since, until, a.budget_s, a.dry_run)
+    return run(since, until, a.budget_s, a.dry_run, a.scope)
 
 
 if __name__ == "__main__":

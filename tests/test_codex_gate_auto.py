@@ -47,3 +47,28 @@ def test_asof_change_needs_approval(tmp_path: Path, base_frame: pd.DataFrame) ->
     new = base_frame.copy()
     new["available_at"] = pd.Timestamp("2026-12-02", tz="UTC")
     assert not codex_gate._auto_ok(_item(tmp_path, base_frame, new))
+
+
+def test_semantic_dedupe_drops_known_quotes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """등록부·이전 큐와 같은 근거 발췌(공백·따옴표 차이 무시)는 빼고, 같은 묶음 안의 짝은 유지."""
+    reg = tmp_path / "register.yaml"
+    reg.write_text("items:\n- kind: entity_proposals\n  evidence_quote: 'Romania says two ships   collided'\n",
+                   encoding="utf-8")
+    monkeypatch.setattr(codex_gate, "REGISTER", reg)
+    queue = tmp_path / "queue"
+    (queue / "2026-12-07-S").mkdir(parents=True)
+    (queue / "2026-12-07-S" / "proposals.yaml").write_text(
+        "causal_chain_proposals:\n- id: M-1\n  evidence_quote: 'Old quote'\n", encoding="utf-8")
+    (queue / "2026-12-09-S").mkdir()
+    (queue / "2026-12-09-S" / "proposals.yaml").write_text(   # 오늘 큐는 비교 대상 아님
+        "entity_proposals:\n- id: X\n  evidence_quote: 'Fresh quote'\n", encoding="utf-8")
+    sem = {"entity_proposals": [{"id": "E-1", "evidence_quote": "Romania says two ships\ncollided"},
+                                {"id": "E-2", "evidence_quote": "Fresh quote"}],
+           "causal_chain_proposals": [{"id": "C-1", "evidence_quote": "Fresh quote"},
+                                      {"id": "C-2", "evidence_quote": "old QUOTE"}],
+           "mapping_gaps": [{"id": "G-1", "evidence_quote": "Old quote"}]}   # 종류가 다르면 같은 발췌라도 유지
+    kept, dropped = codex_gate.drop_known_quotes(sem, codex_gate.known_quotes(queue, "2026-12-09-S"))
+    assert [r["id"] for r in kept["entity_proposals"]] == ["E-2"]
+    assert [r["id"] for r in kept["causal_chain_proposals"]] == ["C-1"]
+    assert [r["id"] for r in kept["mapping_gaps"]] == ["G-1"]
+    assert sorted(d["id"] for d in dropped) == ["C-2", "E-1"]

@@ -1,7 +1,8 @@
 ---
 id: C-03
 name: Lead Data Scientist — Champion–Challenger Forecasting & Driver Analysis
-model: claude-opus-4-8
+model: claude-opus-5-5
+effort: high   # 승인자 지시 2026-12-09
 llm_route: CLAUDE_NATIVE
 thinking_mode: enabled   # extended thinking for statistical reasoning
 pattern: Expert Pool

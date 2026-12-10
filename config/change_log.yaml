@@ -1,0 +1,15 @@
+# 운영 변경 기록(승인자 지시 2026-12-09) — 아침 메일 '지난 보고 이후 변경' 구역과 Drive 변경 기록의 원천.
+# 새 변경을 배포할 때 맨 위에 한 줄 추가. category: code | schedule | models | agents | data_sources
+# date = 서버 배포일(KST). 메일은 직전 보고일 이후 항목만 싣고, Drive에는 전체를 날짜순 md로 매일 올림.
+changes:
+- {date: 2026-12-09, category: schedule, text: "일일 파이프라인 06:00 → 06:30 KST(매일) — FRED 환율 게시(06:15 KST) 이후로 이동. 주간 작업 일요일 09:00"}
+- {date: 2026-12-09, category: data_sources, text: "ECB 기준환율 일별 수집 추가(FX_ECB_*: KRW·BRL·CNY·MYR·INR·CAD·EUR) — FRED 주간 게시 지연 보완"}
+- {date: 2026-12-09, category: data_sources, text: "GAIN Commodities 보고서 수집 경로·범위 정리"}
+- {date: 2026-12-09, category: code, text: "아침 메일 양식 개편 — 단계별 제목, 14/12/10pt 단일 서체, 5부 구성, 환율 1영업일 초과 경고"}
+- {date: 2026-12-09, category: code, text: "Codex 시장 보고서 매일 실행 — 같은 사건 중복 기사는 최신 기사로 대체, 관세·에너지 같은 순차 주제는 날짜별 타임라인 유지"}
+- {date: 2026-12-09, category: code, text: "RSS 테스트 9건 원인 수정(실제 파서 사용, 전송만 가짜 응답)"}
+- {date: 2026-12-09, category: code, text: "지속 학습 루프 — 예상 밖 결과를 등록부(config/lessons_register.yaml)와 매일 대조해 메일 5부에 표시"}
+- {date: 2026-12-09, category: code, text: "온톨로지: 팜유 공급 축소 → 대두유 사슬 방향을 하락에서 상승(조건부)으로 정정, 12-08 승인분 반영(새 용어 5·인과 사슬 2, 등록부 중복 4건 정리)"}
+- {date: 2026-12-09, category: models, text: "에이전트·스킬 모델 교체(Opus 5.5 / Sonnet 5.5 / gpt-6-luna / gpt-6.2-sol) — 세부는 config/llm_models.json"}
+- {date: 2026-12-09, category: agents, text: "에이전트 역할 중복 정리 — 모델 표기를 INDEX 한 곳으로, 없는 스킬·설정 경로 정정, 결정 필요 9건은 docs/operations/agent_role_overlap_2026_12_09.md"}
+- {date: 2026-12-09, category: code, text: "Codex 모든 단계가 시작 시 학습 등록부를 읽고, 조치된 문제는 새 지적이 아니라 회귀로 보고. 사전·온톨로지 제안은 근거 재확인·핵심만·중복 제거 후 큐에 올림"}

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import time
 from datetime import date
@@ -296,6 +297,54 @@ def fetch_bok_krw_usd(start: str, end: str) -> pd.DataFrame:
     return df.dropna(subset=["value"])
 
 
+ECB_EXR_URL = "https://data-api.ecb.europa.eu/service/data/EXR/D.{ccys}.EUR.SP00.A"
+# 승인자 지시 2026-12-09: 환율은 매일 최신이어야 함. FRED H.10(DEX*)은 주 1회(월요일 16:15 ET) 일괄 게시라
+#   최대 1주 정체된다(11/23 정체 실측). ECB 기준환율은 매 영업일 16:00 CET 공개·키 불필요 → 당일 폴백,
+#   FRED는 이후 확정 대조용으로 계속 수집한다. 달러 기준 환산: (통화/EUR) ÷ (USD/EUR).
+ECB_FX_CCYS = ("BRL", "CNY", "MYR", "KRW", "INR", "CAD")
+
+
+def fetch_ecb_fx(start: str, end: str) -> pd.DataFrame:
+    """ECB 일별 기준환율 → 통화별 '통화 per USD' 계열(FX_ECB_{통화}_USD)."""
+    ccys = "+".join(("USD",) + ECB_FX_CCYS)
+    url = ECB_EXR_URL.format(ccys=ccys)
+    params = {"startPeriod": start, "endPeriod": end, "format": "csvdata", "detail": "dataonly"}
+    last_err: Exception | None = None
+    for attempt in range(3):
+        try:
+            r = httpx.get(url, params=params, timeout=httpx.Timeout(60.0, connect=20.0))
+            r.raise_for_status()
+            break
+        except (httpx.HTTPStatusError, httpx.RequestError) as e:
+            last_err = e
+            time.sleep(5 * (attempt + 1))
+    else:
+        raise RuntimeError(f"[오류] ECB 기준환율 조회 실패: {last_err}") from last_err
+    raw = pd.read_csv(io.StringIO(r.text))
+    need = {"CURRENCY", "TIME_PERIOD", "OBS_VALUE"}
+    if not need.issubset(raw.columns):
+        raise ValueError(f"[오류] ECB 응답 컬럼 누락: {sorted(need - set(raw.columns))}")
+    wide = (raw.assign(OBS_VALUE=pd.to_numeric(raw["OBS_VALUE"], errors="coerce"))
+            .pivot_table(index="TIME_PERIOD", columns="CURRENCY", values="OBS_VALUE", aggfunc="last"))
+    if "USD" not in wide.columns:
+        raise ValueError("[오류] ECB 응답에 USD 기준환율 없음 — 달러 환산 불가")
+    rows = []
+    for ccy in ECB_FX_CCYS:
+        if ccy not in wide.columns:
+            print(f"[경고] ECB {ccy} 기준환율 없음")
+            continue
+        per_usd = (wide[ccy] / wide["USD"]).dropna()
+        rows.append(pd.DataFrame({
+            "price_date": pd.to_datetime(per_usd.index), "value": per_usd.to_numpy(),
+            "indicator_code": f"FX_ECB_{ccy}_USD", "unit": f"{ccy} per USD",
+            "source_name": "ECB_EXR(EUR 교차 환산)"}))
+    usd = wide["USD"].dropna()   # 달러 per 유로(FRED DEXUSEU와 같은 방향)
+    rows.append(pd.DataFrame({"price_date": pd.to_datetime(usd.index), "value": usd.to_numpy(),
+                              "indicator_code": "FX_ECB_USD_EUR", "unit": "USD per EUR",
+                              "source_name": "ECB_EXR"}))
+    return pd.concat(rows, ignore_index=True)
+
+
 def _kosis_b64_key(raw_key: str) -> str:
     """KOSIS API는 Base64 인코딩 키 사용. 미인코딩 키 자동 변환.
     포털에서 발급된 키가 hex(평문) 또는 Base64 중 어느 형식이든 대응.
@@ -470,6 +519,8 @@ def run(start_date: str | None = None, end_date: str | None = None) -> None:
         # 추후 BCRA(아르헨티나 중앙은행) API 또는 IMF IFS API로 대체 예정 (MEMORY D-002)
         _safe(fetch_fred_series, "DEXCHUS", start, end, label="FRED DEXCHUS (CNY/USD)"),
         _safe(fetch_fred_series, "DEXMAUS", start, end, label="FRED DEXMAUS (MYR/USD)"),
+        # 2026-12-09: 당일 폴백 — ECB 기준환율(키 불필요). FRED H.10 주간 게시 지연을 메움
+        _safe(fetch_ecb_fx, start, end, label="ECB 기준환율(일별 폴백)"),
         # 2026-12-07: TE 단위 환산(normalize_te_units.py)용 — DEXBZUS와 같은 ALFRED 경로
         *[_safe(fetch_fred_series, s, start, end, label=f"FRED {s} (단위 환산 환율)")
           for s in ("DEXUSEU", "DEXCAUS", "DEXINUS")],

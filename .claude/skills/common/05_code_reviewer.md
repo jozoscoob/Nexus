@@ -1,6 +1,6 @@
 # C-05: Automated Code Reviewer (QA/QC Gatekeeper)
 > **Type**: Common Agent — Active all phases; mandatory gate before any `src/` merge
-> **Model**: claude-haiku-4-5 (STRUCTURED_EXTRACT, thinking_mode=disabled)
+> **Model**: GPT-6.2 Sol (gpt-6.2-sol) · high — 정본 `.claude/agents/c05-code-reviewer.md` frontmatter · `skills/INDEX.md` (2026-12-09)
 > **Invoke**: `/code-review` or "Review [file/PR] before merge"
 > **Full spec**: `.claude/agents/c05-code-reviewer.md`
 

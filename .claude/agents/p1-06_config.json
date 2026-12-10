@@ -12,8 +12,8 @@
     "api_management": "GitHub Secrets"
   },
   "llm_configuration": {
-    "primary_model": "claude-sonnet-5",
-    "backup_model": "claude-sonnet-5",
+    "primary_model": "claude-sonnet-5-5",
+    "backup_model": "claude-sonnet-5-5",
     "route": "STRUCTURED_EXTRACT",
     "parameters": {
       "temperature": 0.1,
@@ -22,7 +22,7 @@
         "enabled": true,
         "intensity": "high"
       },
-      "system_instruction_path": ".claude/skills/phase1/06_semantic_ontology.md"
+      "system_instruction_path": ".claude/agents/p106-semantic-ontology.md"
     },
     "secondary_model": "gpt-5.6-sol"
   },

@@ -13,6 +13,36 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import daily_unstructured_digest as dg  # noqa: E402
+import pytest  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.pipeline.connectors import rss_transport as _rt  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _transport_through_httpx_get(monkeypatch):
+    """RSS는 Scrapy 배치(fetch_feeds — 프로세스당 1회)로 받는다. 테스트는 httpx.get 가짜 응답으로
+    피드를 흉내 내므로, 배치를 같은 가짜 응답으로 대체한다(2026-12-09 원인 수정 — 실제 Scrapy가
+    한 테스트에서 돌고 나면 이후 테스트가 전부 '프로세스당 1회' 오류로 실패하던 문제)."""
+    def fake_fetch_feeds(urls):
+        import httpx
+        out = {}
+        for u in dict.fromkeys(urls):
+            try:
+                r = httpx.get(u)
+            except Exception as e:  # noqa: BLE001 — 가짜 응답의 예외도 수집 실패로 기록
+                out[u] = _rt.FeedResult(u, "failed", detail=str(e))
+                continue
+            ok = r.status_code == 200 and bool(r.content)
+            status = "succeeded" if ok else ("blocked" if r.status_code in (401, 403) else "failed")
+            out[u] = _rt.FeedResult(u, status, r.content if ok else b"",
+                                    retrieved_at=datetime.now(timezone.utc).isoformat())
+        return out
+    import httpx
+    def _no_network(*a, **k):                       # 테스트가 가짜 응답을 안 줬으면 실제 HTTP 대신 실패
+        raise RuntimeError("[오류] 테스트에서 실제 네트워크 호출 시도")
+    monkeypatch.setattr(httpx, "get", _no_network)
+    monkeypatch.setattr(_rt, "fetch_feeds", fake_fetch_feeds)
 
 _GNEWS_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel><title>"soybean" - Google News</title>

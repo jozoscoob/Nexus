@@ -1,6 +1,6 @@
 # C-01: Senior Project Manager
 > **Type**: Common Agent — Active all phases; first agent invoked every session
-> **Model**: Claude Opus 4.8 (L-012·M-006 — frontmatter 정합)
+> **Model**: Claude Sonnet 5.5 · high — 정본 `.claude/agents/c01-project-manager.md` frontmatter · `skills/INDEX.md` (2026-12-09)
 > **Invoke**: `/pm` · `/pm status` · `/pm wbs [phase]` · `/pm priorities`
 > **Note on WSJF formula**: Standard SAFe formula applied — `WSJF = (Business Value + Time Criticality + Risk Reduction) ÷ Job Size` — where higher scores = higher priority. This corrects the input formula (dividing by cost-of-delay factors would invert priority ranking).
 

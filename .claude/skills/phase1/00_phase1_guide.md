@@ -12,17 +12,17 @@
 
 | 에이전트 | 역할 | 모델 | 담당 WBS | 스킬 파일 |
 |---|---|---|---|---|
-| **C-01** | Senior PM | Opus 4.8 | 전체 오케스트레이션 | `common/01_senior_pm.md` |
-| **C-02** | 시장 조사 전문가 | Perplexity Pro | 1.4.1 (시장 인텔리전스) | `common/02_market_research.md` |
-| **C-04** | 데이터·ML 인프라 엔지니어 | Sonnet 4.6 | 1.1.x, 1.2.x | `.claude/agents/c04-document-intelligence.md` |
-| **C-07** | 문서화·지식 관리자 | Haiku 4.5 | 1.1.9, 1.2.6, 1.3.5, 1.4.7 | `common/07_documentation_agent.md` |
-| **C-08** | 데이터 품질 검증자 | Haiku 4.5 | 1.1.8, 1.2.5 | `common/08_data_validator.md` |
-| **C-06** | EDA 에이전트 | Sonnet 4.6 | 1.3.1~1.3.4 | `common/06_eda_agent.md` |
-| **C-03** | 데이터 사이언티스트 | Sonnet 4.6 | 1.5.1~1.5.4, 1.4.6 | `common/03_data_scientist.md` |
-| **P1-01** | 원자재 분석가 | **Opus 4.8** | 1.4.1, 1.4.5 | `phase1/01_commodity_analyst.md` |
-| **P1-02** | 지정학·무역 리스크 분석가 | **Opus 4.8** | 1.4.2 | `phase1/02_geopolitical_analyst.md` |
-| **P1-03** | 농기상·기후 전문가 | **Sonnet 5** | 1.4.3 | `phase1/03_climate_specialist.md` |
-| **P1-04** | 공급망·물류 분석가 | **Sonnet 5** | 1.4.4 | `phase1/04_supply_chain_analyst.md` |
+| **C-01** | Senior PM | Claude Sonnet 5.5 · high | 전체 오케스트레이션 | `common/01_senior_pm.md` |
+| **C-02** | 시장 조사 전문가 | GPT-6 Luna (gpt-6-luna) · high | 1.4.1 (시장 인텔리전스) | `common/02_market_research.md` |
+| **C-04** | 데이터·ML 인프라 엔지니어 | GPT-6 Luna (gpt-6-luna) · high | 1.1.x, 1.2.x | `.claude/agents/c04-document-intelligence.md` |
+| **C-07** | 문서화·지식 관리자 | Claude Sonnet 5.5 · medium | 1.1.9, 1.2.6, 1.3.5, 1.4.7 | `common/07_documentation_agent.md` |
+| **C-08** | 데이터 품질 검증자 | Claude Opus 5.5 · medium | 1.1.8, 1.2.5 | `common/08_data_validator.md` |
+| **C-06** | EDA 에이전트 | Claude Opus 5.5 · medium | 1.3.1~1.3.4 | `common/06_eda_agent.md` |
+| **C-03** | 데이터 사이언티스트 | Claude Opus 5.5 · high | 1.5.1~1.5.4, 1.4.6 | `common/03_data_scientist.md` |
+| **P1-01** | 원자재 분석가 | Claude Opus 5.5 · high | 1.4.1, 1.4.5 | `phase1/01_commodity_analyst.md` |
+| **P1-02** | 지정학·무역 리스크 분석가 | Claude Opus 5.5 · high | 1.4.2 | `phase1/02_geopolitical_analyst.md` |
+| **P1-03** | 농기상·기후 전문가 | Claude Opus 5.5 · high | 1.4.3 | `phase1/03_climate_specialist.md` |
+| **P1-04** | 공급망·물류 분석가 | Claude Opus 5.5 · high | 1.4.4 | `phase1/04_supply_chain_analyst.md` |
 | ~~P1-05~~ | ~~데이터 파이프라인 아키텍트~~ | *(폐기)* | 1.1.1, 1.1.4~1.1.6 → **C-04** | C-04와 역할 중복 — WBS 완료 후 통합 |
 
 ---
