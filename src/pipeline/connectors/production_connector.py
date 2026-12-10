@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import time
@@ -526,6 +527,7 @@ def fetch_fas_esr_soybean_oil(start_year: int = 2017) -> pd.DataFrame:
 
     rows: list[dict] = []
     schema_logged = False
+    kr_empty: set[tuple[str, int]] = set()
 
     # FAS ESR의 marketYear는 '끝나는 해' 기준(902 대두유 MY2026 = 2025-10~2026-09). 10월부터는 다음 해 라벨의
     # 신 마케팅연도가 시작되므로 올해+1까지 조회한다 — 구 코드는 올해까지만 조회해 2026-10-01 이후가 비었음(2026-11-27 확인)
@@ -535,6 +537,8 @@ def fetch_fas_esr_soybean_oil(start_year: int = 2017) -> pd.DataFrame:
             try:
                 # A-148: 단일 X-Api-Key 고정 → 인증 3방식 체인(_fetch_fas_esr)으로 교체
                 data = _fetch_fas_esr(url, api_key=api_key)
+                if data is not None and not (data if isinstance(data, list) else data.get("data", [])):
+                    kr_empty.add((cmd_code, yr))   # HTTP 정상 + 빈 목록 — 0 채우기 후보(오류·404와 구분)
                 if not data:
                     continue
                 entries = data if isinstance(data, list) else data.get("data", [])
@@ -553,10 +557,71 @@ def fetch_fas_esr_soybean_oil(start_year: int = 2017) -> pd.DataFrame:
     if not rows:
         print("[경고] FAS ESR: 수집된 데이터 없음 — USDA_FAS_API_KEY 등록 또는 엔드포인트 확인")
         return pd.DataFrame()
+    cur_my = date.today().year + (1 if date.today().month >= 10 else 0)
+    for cmd_code, indicator_prefix in COMMODITY_CODES.items():
+        if (cmd_code, cur_my) not in kr_empty:
+            continue
+        try:
+            world = _fetch_fas_esr(f"{FAS_ESR_V2_BASE}/commodityCode/{cmd_code}/allCountries/marketYear/{cur_my}",
+                                   api_key=api_key)
+        except Exception as e:
+            print(f"[경고] FAS ESR 한국 0 채우기 보류 — {cmd_code}/{cur_my} 전 국가 조회 실패: {e}")
+            continue
+        rows.extend(esr_kr_zero_fill(rows, world, cmd_code, indicator_prefix, cur_my))
     df = pd.DataFrame(rows)
     df["price_date"] = pd.to_datetime(df["price_date"], errors="coerce")
     df["ingested_at"] = pd.Timestamp.now("UTC")
     return dedupe_esr_marketing_year_boundary(df.dropna(subset=["value"]))
+
+
+# 승인자 결정 2026-12-10 + Codex(gpt-6.2-sol high) 교차검증 반영: ESR은 한 마케팅연도에 약정이 없는 목적지를
+# 응답에서 아예 뺀다. 한국 조회가 'HTTP 정상 + 빈 목록'이고, 같은 상품·연도의 전 국가 조회가 정상이며 한국이
+# 없을 때만, 전 국가 조회에 실제로 공표된 주에 한해 0을 넣는다. 오류·404·스키마 불일치·전 국가 조회에 한국이
+# 있는 불일치는 채우지 않고 경고(API 장애를 0으로 가리지 않음). 공식 한국 행이 있는 주(경계 주 포함)는 건드리지 않음.
+# release_time = 이 공백을 처음 확인한 시각(원장에 고정) → available_at이 확인 시각보다 이르지 않음(누수 방지).
+ESR_ZERO_NOTE = "ESR 한국 미등재 → 잠정 0(공표 약정 없음, 도착 없음 아님 — 도착은 관세청 기준)"
+ESR_ZERO_LEDGER = _Path(__file__).resolve().parents[3] / "data" / "processed" / "esr_kr_zero_fill_ledger.json"
+
+
+def esr_kr_zero_fill(official: list[dict], world: list | dict | None, cmd_code: str, indicator_prefix: str,
+                     my: int, now: pd.Timestamp | None = None, ledger_path: _Path | None = None) -> list[dict]:
+    entries = world if isinstance(world, list) else (world.get("data", []) if isinstance(world, dict) else [])
+    if not entries:
+        print(f"[경고] FAS ESR 한국 0 채우기 보류 — {cmd_code}/MY{my} 전 국가 응답이 비어 있음")
+        return []
+    if any(str(e.get("countryCode")) == "5800" for e in entries):
+        print(f"[경고] FAS ESR 한국 0 채우기 보류 — {cmd_code}/MY{my} 전 국가 응답에는 한국이 있음(조회 불일치)")
+        return []
+    weeks = sorted({str(e.get(k))[:10] for e in entries for k in ("weekEndingDate",) if e.get(k)})
+    if not weeks:
+        print(f"[경고] FAS ESR 한국 0 채우기 보류 — {cmd_code}/MY{my} 전 국가 응답에 주 날짜 없음(스키마 확인)")
+        return []
+    base = f"ESR_{indicator_prefix.replace('_EXPORT', '')}_KR"
+    have = {(r["indicator_code"], str(r["price_date"])[:10]) for r in official}
+    lp = ledger_path or ESR_ZERO_LEDGER
+    ledger = json.loads(lp.read_text(encoding="utf-8")) if lp.is_file() else {}
+    now = pd.Timestamp(now if now is not None else pd.Timestamp.now("UTC"))
+    stamp = (now.tz_convert("UTC").tz_localize(None) if now.tzinfo else now).isoformat(timespec="seconds")
+    out, changed = [], False
+    for wk in weeks:
+        key = f"{cmd_code}|{my}|{wk}"
+        if key not in ledger:
+            ledger[key] = stamp
+            changed = True
+        for suffix in _ESR_VALUE_KEYS:
+            code = f"{base}_{suffix}"
+            if (code, wk) in have:
+                continue
+            out.append({"price_date": wk, "source_name": "USDA_FAS_ESR", "indicator_code": code, "country": "KOR",
+                        "value": 0.0, "unit": "MT", "market_year": my, "note": ESR_ZERO_NOTE,
+                        "release_time": pd.Timestamp(ledger[key])})
+    if changed:
+        lp.parent.mkdir(parents=True, exist_ok=True)
+        lp.write_text(json.dumps(ledger, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    if out:
+        print(f"[정보] FAS ESR {cmd_code} 한국 MY{my}: 전 국가 공표 {len(weeks)}주 중 미등재 주를 잠정 0으로 채움 "
+              f"({len(out)}행, {min(r['price_date'] for r in out)}~{max(r['price_date'] for r in out)}) — {ESR_ZERO_NOTE}")
+    return out
 
 
 # 승인자 요청 2026-12-03 — Codex가 정한 9개 계열(reports/ops/codex_verify_investigate_2026-12-03.md).

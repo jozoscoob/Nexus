@@ -1352,15 +1352,24 @@ _SOURCE_BASE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 def _source_base_dates(frames: dict[str, pd.DataFrame]) -> list[tuple[str, str]]:
     """원천 묶음별 최신 관측 기준일(price_date) — 없는 묶음은 생략."""
     latest: dict[str, pd.Timestamp] = {}
+    zero_fill: set[str] = set()
     for df in frames.values():
         if "indicator_code" not in df.columns or "price_date" not in df.columns:
             continue
         codes = df["indicator_code"].astype(str)
         for label, prefixes in _SOURCE_BASE_GROUPS:
-            d = _naive_dates(df.loc[codes.str.startswith(prefixes), "price_date"]).max()
+            sel = codes.str.startswith(prefixes)
+            d = _naive_dates(df.loc[sel, "price_date"]).max()
             if pd.notna(d) and (label not in latest or d > latest[label]):
                 latest[label] = d
-    return [(label, f"{latest[label]:%Y-%m-%d}") for label, _ in _SOURCE_BASE_GROUPS if label in latest]
+                # 승인 2026-12-10: ESR 한국 미등재 주는 잠정 0 — 기준일만 보이면 '도착 없음'으로 읽힐 수 있어 표기
+                notes = df.loc[sel & (_naive_dates(df["price_date"]) == d), "note"] if "note" in df.columns else pd.Series([], dtype=str)
+                if notes.fillna("").astype(str).str.startswith("ESR 한국 미등재").any():
+                    zero_fill.add(label)
+                else:
+                    zero_fill.discard(label)
+    return [(label, f"{latest[label]:%Y-%m-%d}" + (" (잠정 0 — 공표 약정 없음, 도착 없음 아님)" if label in zero_fill else ""))
+            for label, _ in _SOURCE_BASE_GROUPS if label in latest]
 
 
 # A10(Codex 2026-12-07): AIS 수신기(ais_listener) 최신일 위치 메시지 0건 = 수신 공백 — 통항 0척으로 읽지 않게 표기.

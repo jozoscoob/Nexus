@@ -173,6 +173,26 @@ def _reminders(today: date) -> list[str]:
             if x.get("from", "0000-00-00") <= today.isoformat() <= x.get("until", "9999-12-31")]
 
 
+def _esr_zero_note() -> str | None:
+    """ESR 한국 대두유 잠정 0 채우기(승인 2026-12-10)가 쓰이고 있으면 '도착 없음이 아님'을 알리는 한 줄."""
+    files = sorted((ROOT / "data" / "raw").glob("production_data_*.parquet"))
+    if not files:
+        return None
+    try:
+        d = pd.read_parquet(files[-1], columns=["indicator_code", "price_date", "note", "market_year"])
+    except (OSError, ValueError, KeyError):
+        return None
+    z = d[d["indicator_code"].astype(str).str.startswith("ESR_SBO_KR_")
+          & d["note"].fillna("").astype(str).str.startswith("ESR 한국 미등재")]
+    if z.empty:
+        return None
+    my = int(z["market_year"].max())
+    last = pd.to_datetime(z["price_date"]).max()
+    return (f"{_b('US soybean oil sales to Korea (ESR)')}: Korea is not listed for MY{my - 1}/{str(my)[2:]} through "
+            f"{last:%d %b}; those weeks are filled with a provisional 0 meaning no reported US commitments, "
+            f"not no arrivals (Korean customs is the arrival measure).")
+
+
 def _total_failures(today: date) -> list[tuple[str, str]]:
     """connector_status_{날짜}.json의 total_failure 커넥터 → (이름, 실패·행 없음 원천 요약)."""
     p = OPS / f"connector_status_{today:%Y-%m-%d}.json"
@@ -693,6 +713,9 @@ def build(res: dict[str, dict], today: date) -> dict:
         urg.append(f"{_b(name)} got no data: {detail}.")
     for h, v in down:
         urg.append(f"{h} down for {len(v['fail_days'])} runs.")
+    esr = _esr_zero_note()
+    if esr:
+        urg.append(esr)
     urg += _reminders(today)
     try:
         from scripts.lessons_check import check as _lessons
