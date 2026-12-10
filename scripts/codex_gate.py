@@ -103,7 +103,10 @@ def known_quotes(queue: Path, today_id: str) -> set[str]:
             print(f"[경고] 중복 판정에서 제외한 과거 묶음 {qp.parent.name}: 형식 불일치")
             continue
         for k in SEM_KEYS:
-            known.update(f"{k}|{_norm_quote(r.get('evidence_quote'))}" for r in old.get(k) or [] if isinstance(r, dict))
+            v = old.get(k)
+            if not isinstance(v, list):                  # 문법상 유효하나 목록이 아닌 값은 건너뜀
+                continue
+            known.update(f"{k}|{_norm_quote(r.get('evidence_quote'))}" for r in v if isinstance(r, dict))
     known = {q for q in known if not q.endswith("|")}
     return known
 

@@ -82,6 +82,8 @@ def daily() -> dict:
     out = build(res, date.today())
     OPS.mkdir(parents=True, exist_ok=True)
     (OPS / f"daily_summary_{date.today():%Y-%m-%d}.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+    if out.get("html"):   # 보낸 메일 그대로의 HTML 사본 — Drive에 날짜별 보관(승인자 지시 2026-12-09)
+        (OPS / f"daily_email_{date.today():%Y-%m-%d}.html").write_text(out["html"], encoding="utf-8")
     return out
 
 

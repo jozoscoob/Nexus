@@ -460,6 +460,14 @@ def _period_end_for(ev: pd.Timestamp, rule: ReleaseRule) -> pd.Timestamp:
     return pd.NaT
 
 
+def _to_utc_naive(values) -> pd.Series:
+    """발표 시각을 UTC(시간대 없음)로 — 날짜만 있는 문자열·오프셋 시각이 섞여도 원소별 파싱."""
+    s = pd.Series(values)
+    if pd.api.types.is_datetime64_any_dtype(s):
+        return s.dt.tz_convert("UTC").dt.tz_localize(None) if s.dt.tz is not None else s
+    return pd.to_datetime(s, utc=True, errors="coerce", format="mixed").dt.tz_localize(None)
+
+
 def attach_asof(
     df: pd.DataFrame,
     source: str = "",
@@ -506,12 +514,12 @@ def attach_asof(
     # 등 실측 게시일 — 추정 규칙보다 항상 우선) ③접두사 규칙 추정
     estimated = pd.Series([_release_for(e, r) for e, r in zip(ev, row_rules)], index=out.index)
     if release_series is not None:
-        rel = pd.to_datetime(release_series, utc=True, errors="coerce").dt.tz_localize(None)   # 오프셋 혼재도 UTC로
+        rel = _to_utc_naive(release_series)   # 오프셋 혼재도 UTC로
         rel = pd.Series(rel.values, index=out.index)
         out["release_time"] = rel.fillna(estimated)
         out["release_time_estimated"] = rel.isna()
     elif "release_time" in df.columns:
-        existing = pd.to_datetime(out["release_time"], utc=True, errors="coerce").dt.tz_localize(None)   # 오프셋 혼재도 UTC로
+        existing = _to_utc_naive(out["release_time"])   # 오프셋 혼재도 UTC로
         n_kept = int(existing.notna().sum())
         if n_kept:
             print(f"[as-of] 원천 제공 발표일 {n_kept:,}건 보존(추정 규칙 미적용)")

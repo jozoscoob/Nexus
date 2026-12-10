@@ -34,7 +34,7 @@ KST = ZoneInfo(os.environ.get("TZ", "Asia/Seoul"))
 G1_PATTERNS = ("g1_variable_importance_*_ko.html", "g1_variable_importance_*_en.html",
                "g1_variable_importance_*_ko.md", "g1_daily_brief_*.html", "g1_alert_*.md")
 OPS_FILES = ("codex_verify_data_{d}.md", "codex_verify_semantic_{d}.md", "codex_verify_investigate_{d}.md",
-             "codex_proposals_{d}.md", "change_log_{d}.md")
+             "codex_proposals_{d}.md", "change_log_{d}.md", "daily_email_{d}.html")
 
 
 def _rclone(*args: str) -> subprocess.CompletedProcess:

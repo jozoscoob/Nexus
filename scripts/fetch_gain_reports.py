@@ -161,7 +161,10 @@ def search(client: httpx.Client, token: str, cat_id: int, since: date, until: da
         r = _request(client, "POST", API_BASE + "/api/Search/GetSearchResults", json=body, headers=headers)
         if r.status_code != 200:
             raise RuntimeError(f"[오류] GAIN 검색 실패(HTTP {r.status_code}, 분류 {cat_id}, {start}~{end})")
-        out += r.json() or []
+        page = r.json() or []
+        if not isinstance(page, list):
+            raise ValueError(f"[오류] GAIN 검색 응답 형식 불일치(목록 아님: {type(page).__name__})")
+        out += page
         start = nxt
     return out
 

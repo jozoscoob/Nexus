@@ -251,23 +251,37 @@ def _sg(v: float, fmt: str = "{:+.2f}", suffix: str = "") -> str:
     return f"\x03{color}\x04{txt}\x05" if color else _b(txt)
 
 
-_SIGNED = re.compile(r"(?<![\w.,:/\-])([+\-−]\d[\d,]*(?:\.\d+)?%?)(?![\w.])")
+_SIGNED = re.compile(r"(?<![\w.,:/\-])(?<!\d\s)([+\-\u2212]\d[\d,]*(?:\.\d+)?%?)(?![\w:\-]|\.\w)")
+_COLOR_SPAN = re.compile("(\x03#[0-9A-Fa-f]{6}\x04[^\x03-\x05]*\x05)")
+_URL = re.compile(r"(https?://[^\s<>\x00-\x1f]+)")
 
 
 def _color_signed(t: str) -> str:
     """부호 있는 수치(+/−)를 굵게·양수 빨강·음수 파랑으로(승인자 지시 2026-12-09). 이미 색 지정된 구간은 그대로."""
-    parts = re.split("([^]*[^]*)", t)
+    parts = _COLOR_SPAN.split(t)
     for i in range(0, len(parts), 2):
-        parts[i] = _SIGNED.sub(lambda m: f"{UP if m.group(1)[0] == '+' else DOWN}{m.group(1)}", parts[i])
+        parts[i] = _SIGNED.sub(
+            lambda m: "\x03" + (UP if m.group(1)[0] == "+" else DOWN) + "\x04" + m.group(1) + "\x05", parts[i])
     return "".join(parts)
 
 
-def _render_html_inline(t: str) -> str:
+def _fmt_segment(t: str) -> str:
     t = _color_signed(_esc(t))
-    t = re.sub("\x03([^\x04]*)\x04([^\x05]*)\x05", r'<b style="color:\1">\2</b>', t)
-    t = re.sub("\x01([^\x02]*)\x02", r"<b>\1</b>", t)
-    t = re.sub(r"(https?://[^\s<]+)", r'<a href="\1">\1</a>', t)
-    return t
+    t = re.sub("\x03(#[0-9A-Fa-f]{6})\x04([^\x03-\x05]*)\x05", r'<b style="color:\1">\2</b>', t)
+    t = re.sub("\x01([^\x01\x02]*)\x02", r"<b>\1</b>", t)
+    return re.sub("[\x00-\x08\x0b\x0c\x0e-\x1f]", "", t)      # 남은 제어 문자 제거(색 값은 #RRGGBB만 허용)
+
+
+def _render_html_inline(t: str) -> str:
+    """링크를 먼저 떼어 낸 뒤 링크 밖에서만 굵게·색 서식 적용 — 링크 주소의 숫자에 색이 끼지 않음."""
+    out = []
+    for i, seg in enumerate(_URL.split(str(t))):
+        if i % 2:
+            u = _esc(seg)
+            out.append(f'<a href="{u}">{u}</a>')
+        else:
+            out.append(_fmt_segment(seg))
+    return "".join(out)
 
 
 _FRESH_EN = {"적시": "on time", "주기 내": "within cycle", "기한 초과": "overdue", "업로드 갱신 필요": "upload refresh needed"}
@@ -287,7 +301,11 @@ def _clip(s: object, n: int) -> str:
         return s
     cut = s[:n]
     end = max(cut.rfind(". "), cut.rfind("; "))
-    return (cut[:end + 1] if end > n // 2 else cut.rsplit(" ", 1)[0]) + " …"
+    cut = s[:n - 2]                                  # " …" 포함 n자 이내
+    end = max(cut.rfind(". "), cut.rfind("; "))
+    if end > n // 2:
+        return cut[:end + 1] + " …"
+    return (cut.rsplit(" ", 1)[0] if " " in cut[n // 2:] else cut) + " …"
 
 
 def _plain(t: str) -> str:
@@ -671,13 +689,15 @@ def build(res: dict[str, dict], today: date) -> dict:
         rows, last = _changes(today)
     except Exception:                                    # noqa: BLE001
         rows, last = None, None
-    since = [r for r in rows if last is None or str(r.get("date")) > last.isoformat()]
-    sec("6. Updates since the last report",
-        f"Changes since {last.isoformat() if last else 'the first report'} (code, schedule, models, agents, data sources)",
-        [f"{_b(CAT_EN.get(r.get('category'), r.get('category')))} ({r.get('date')}): {r.get('text')}" for r in since]
-        or ["No changes since the last report."]) if rows is not None else sec(
-        "6. Updates since the last report", "Change log",
-        [_b("The change log could not be read today; it will be shown in full in the next report.")])
+    if rows is None:
+        sec("6. Updates since the last report", "Change log",
+            [_b("The change log could not be read today; it will be shown in full in the next report.")])
+    else:
+        since = [r for r in rows if last is None or str(r.get("date")) > last.isoformat()]
+        sec("6. Updates since the last report",
+            f"Changes since {last.isoformat() if last else 'the first report'} (code, schedule, models, agents, data sources)",
+            [f"{_b(CAT_EN.get(r.get('category'), r.get('category')))} ({r.get('date')}): {r.get('text')}" for r in since]
+            or ["No changes since the last report."])
 
     # ── 렌더링: 텍스트 + HTML ───────────────────────────────────────────────────────────
     text: list[str] = []
