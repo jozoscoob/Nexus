@@ -140,10 +140,19 @@ def integrated(wf_id: str, name: str, cron: str, cron_label: str, stages: list[t
             "settings": {"timezone": "Asia/Seoul", "executionOrder": "v1", "errorWorkflow": ERROR_WF_ID}}
 
 
+# HTML 본문(승인자 지시 2026-12-09 양식 — 서체 1종·14/12/10pt) — 요약이 html을 주지 않으면 본문을 이스케이프해
+#   같은 서체의 <pre>로 감쌈. 생성기를 다시 돌려도 배포본과 같아야 함(tests/test_n8n_generator_sync.py)
+MAIL_HTML = ("={{ $json.html || ('<pre style=\"font-family:Arial,Helvetica,sans-serif;font-size:10pt\">' + "
+             "String($json.body || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</pre>') }}")
+# 일일 파이프라인 시작 — 끝나면 07:00 KST까지 대기 후 메일(승인자 지시 2026-12-01). 실행 시간이 약 65~75분이라
+#   05:40에 시작해야 07:00 발송이 지켜짐(2026-12-10 — 06:30 시작은 메일을 07:35로 늦췄음)
+DAILY_CRON, DAILY_LABEL = "40 5 * * *", "매일 05:40"
+
+
 def email_node(name: str, pos: list[int], nid: str) -> dict:
     return {"parameters": {"fromEmail": "={{ $env.NEXUS_ALERT_EMAIL }}", "toEmail": "={{ $env.NEXUS_ALERT_EMAIL }}",
-                           "subject": "={{ $json.subject }}", "emailFormat": "text", "text": "={{ $json.body }}",
-                           "options": {"appendAttribution": False}},
+                           "subject": "={{ $json.subject }}", "emailFormat": "both", "html": MAIL_HTML,
+                           "text": "={{ $json.body }}", "options": {"appendAttribution": False}},
             "id": nid, "name": name, "type": "n8n-nodes-base.emailSend", "typeVersion": 2.1, "position": pos,
             "credentials": SMTP_CRED, "onError": "continueRegularOutput"}   # 메일 실패가 파이프라인을 실패시키지 않음
 
@@ -199,7 +208,7 @@ def pipeline(wf_id: str, name: str, cron: str, cron_label: str) -> dict:
                "typeVersion": 2, "position": [x0 + 260, y]},
               email_node("요약 메일 보내기", [x0 + 520, y], "mail")]
     nodes[-3]["id"], nodes[-3]["position"] = "summary", [x0, y]
-    # 아침 메일은 07:00 KST에 발송(승인자 지시 2026-12-01) — 파이프라인은 06:00 시작 그대로, 끝나면 07:00까지 대기.
+    # 아침 메일은 07:00 KST에 발송(승인자 지시 2026-12-01) — 파이프라인은 DAILY_CRON에 시작, 끝나면 07:00까지 대기.
     #   07:00이 이미 지났으면(지연 실행·수동 실행) 바로 진행.
     nodes.append({"parameters": {"resume": "specificTime",
                                  "dateTime": "={{ $now.setZone('Asia/Seoul') < $now.setZone('Asia/Seoul')"
@@ -238,8 +247,8 @@ def error_workflow() -> dict:
 
 COLLECT, PROCESS, ANALYZE = "nexusCollect01", "nexusProcess01", "nexusAnalyze01"
 WORKFLOWS = {
-    # ★ 단일 파이프라인(SPEC §3.1) — 화~토 06:00. 아래 01~04는 비활성 보관(되돌리기용)
-    "nexus_pipeline.json": pipeline("nexusPipeline01", "Nexus Pipeline", "0 6 * * 2-6", "화~토 06:00"),
+    # ★ 단일 파이프라인(SPEC §3.1) — 매일 05:40(메일 07:00). 아래 01~04는 비활성 보관(되돌리기용)
+    "nexus_pipeline.json": pipeline("nexusPipeline01", "Nexus Pipeline", DAILY_CRON, DAILY_LABEL),
     # 01 수집 — 무료 커넥터·시세·웹 수집(Codex 크롤러)·비정형(RSS·뉴스) → Codex 교차검증
     "nexus_01_collect.json": chain(COLLECT, "Nexus 01 수집", None, "", [
         ("collect_free", "무료 커넥터 수집"), ("te_update", "TE 시세 갱신"), ("codex_crawl", "Codex 웹 수집"),
@@ -265,9 +274,9 @@ WORKFLOWS = {
              "- 지표: coverage·폭·pinball(분위 손실)\n"
              "- 화면 수치는 원천 표와 대조(Codex)\n"
              "- 확률 약속·구매 권고 문구 금지"),
-    # 04 통합 — 화~토 06:00 KST(미국 장 마감 후). 01 → 02 → 03 → 실행 보고. id는 구 일일 파이프라인을 대체
+    # 04 통합 — 단일 파이프라인과 같은 일정(비활성 보관). 01 → 02 → 03 → 실행 보고
     "nexus_04_integrated.json": integrated(
-        "nexusDaily01", "Nexus 04 통합 파이프라인", "0 6 * * 2-6", "화~토 06:00",
+        "nexusDaily01", "Nexus 04 통합 파이프라인", DAILY_CRON, DAILY_LABEL,
         [(COLLECT, "01 수집"), (PROCESS, "02 정제"), (ANALYZE, "03 분석·평가")],
         note="## 04 통합 파이프라인\n01 수집 → 02 정제 → 03 분석·평가를 하위 워크플로우로 차례로 호출하고\n"
              "실행 보고(reports/ops/pipeline_run_latest.html)를 최종 산출물로 남긴다.\n"
@@ -281,8 +290,8 @@ WORKFLOWS = {
         ("run_report", "실행 보고(최종 산출물)")],
         note="## 00 시연(빠른 실행)\n통합 파이프라인과 같은 흐름을 짧게 — 수집은 해상 경로·경보만,\n"
              "나머지는 저장된 최신 데이터로 정제 → 분석 → Codex 검증 → 실행 보고까지 끝낸다."),
-    # 일요일 07:00 — 공백 복구·수동 업로드 재파싱·마트 재생성
-    "nexus_weekly.json": chain("nexusWeekly01", "Nexus 주간 정비", "0 7 * * 0", "일 07:00", [
+    # 일요일 09:00(2026-12-09 변경) — 공백 복구·수동 업로드 재파싱·마트 재생성
+    "nexus_weekly.json": chain("nexusWeekly01", "Nexus 주간 정비", "0 9 * * 0", "일 09:00", [
         ("te_repair", "TE 시세 공백 복구"), ("manual_parsers", "수동 업로드 파서"), ("mart", "마트·게이트"),
         ("baseline", "기준선 성적표"), ("g2_preview", "해상 경로·G2 화면"),
         ("vault_export", "Obsidian 볼트 보기 내보내기")]),

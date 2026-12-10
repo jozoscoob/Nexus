@@ -372,13 +372,26 @@ def _pkey(p: dict) -> str:
     return f"{fam}|{prob}"
 
 
+_TOP_ROW = re.compile(r"^\| ([A-Za-z0-9_]+) \| (-?\d+\.\d+) \| (-?[\d.]+) \|", re.M)   # 선별 가중치는 음수 가능
+ALL_CLEAR = "모든 감시 변수가 기준 범위 내"
+
+
+def _top_section(t: str) -> str:
+    """'변수 중요도 TOP 10' 절만 — 다른 표의 행이 순위에 섞이지 않게."""
+    i = t.find("## 변수 중요도 TOP 10")
+    if i < 0:
+        return ""
+    j = t.find("\n## ", i + 5)
+    return t[i:j if j > 0 else len(t)]
+
+
 def _g1_parse(path: Path) -> dict:
     t = path.read_text(encoding="utf-8")
     mon = {m[1]: {"alert": m[0] == "🚨", "value": m[2], "thr": m[3]}
            for m in re.findall(r"^- (🚨|✅) \*\*(\w+)\*\*: ([-\d.]+)[^\n]*?\(임계값 ([^)]+)\)", t, re.M)}
-    top = [r[0] for r in re.findall(r"^\| ([A-Za-z0-9_]+) \| (-?\d\.\d+) \| ([\d.]+) \|", t, re.M)][:10]
+    top = [r[0] for r in _TOP_ROW.findall(_top_section(t))][:10]
     fresh = {k.strip(): v for k, v in re.findall(r"^\| ([^|]+) \|[^\n]*\| (✅ 적시|⏳ 주기 내|🚨 기한 초과|📥 업로드 갱신 필요)", t, re.M)}
-    return {"mon": mon, "top": top, "fresh": fresh}
+    return {"mon": mon, "top": top, "fresh": fresh, "all_clear": ALL_CLEAR in t and not mon}
 
 
 def _g1_change(today: date) -> dict | None:
@@ -528,18 +541,19 @@ def build(res: dict[str, dict], today: date) -> dict:
         seen = _prev_proposal_keys(today)
         cls: dict[str, list[str]] = {"apply": [], "disagree": [], "noapply": [], "dup": [], "unclear": []}
         for p in props:
-            tag = f"{p.get('id')} {p.get('file', '')}: {str(p.get('problem', ''))[:150]}"
+            tag = f"{p.get('id')} {p.get('file', '')}: {_clip(p.get('problem', ''), 150)}"
+            also = f" (also raised on {seen[_pkey(p)]})" if _pkey(p) in seen else ""
             if p.get("kind") == "semantic":
                 cls["unclear"].append(f"{p.get('id')}: {p.get('count', 0)} dictionary and causal-chain proposals — "
                                       "they change meanings, so they wait for the final approver.")
-            elif _pkey(p) in seen:
-                cls["dup"].append(f"{tag} — same finding as {seen[_pkey(p)]}, not counted again.")
-            elif p.get("gate") == "통과":
-                cls["apply"].append(f"{tag} — corrected file passed the checks"
+            elif p.get("gate") == "통과":            # 오늘 게이트 결과가 있으면 중복보다 먼저 보여 줌
+                cls["apply"].append(f"{tag}{also} — corrected file passed the checks"
                                     + (" and was applied (backup kept)." if p.get("applied") else "; waits for approval."))
             elif p.get("gate") == "불통과":
-                cls["disagree"].append(f"{tag} — Codex's corrected file failed the checks: "
-                                       f"{'; '.join(p.get('reasons', []))[:160] or 'reason not recorded'}.")
+                reasons = _clip("; ".join(str(r) for r in p.get("reasons", [])), 160) or "reason not recorded"
+                cls["disagree"].append(f"{tag}{also} — Codex's corrected file failed the checks: {reasons}.")
+            elif _pkey(p) in seen:
+                cls["dup"].append(f"{tag} — same finding as {seen[_pkey(p)]}, not counted again.")
             else:
                 cls["noapply"].append(f"{tag} — Codex pointed at it but wrote no corrected file, so nothing was "
                                       "applied; it becomes a code fix.")
@@ -594,6 +608,20 @@ def build(res: dict[str, dict], today: date) -> dict:
                                f"({v['thr']}); the value changed {pv['value']} → {v['value']}.")
             if v["alert"]:
                 watch.append(f"{KNOWN.get(code, code)} — still beyond its threshold ({v['value']} vs {v['thr']}).")
+        for code, pv in prev["mon"].items():
+            if code in cur["mon"]:
+                continue
+            items += 1
+            name = KNOWN.get(code, code)
+            if cur.get("all_clear"):
+                if pv["alert"]:
+                    changed += 1
+                    det.append(f"{name}: {pv['value']} beyond {pv['thr']} → {_b('back inside its threshold')} "
+                               "(today's report lists every monitored variable as normal).")
+                    why.append(f"{name} moved back inside its threshold ({pv['thr']}).")
+            else:
+                changed += 1
+                det.append(f"{name}: no longer listed in today's monitoring section.")
         new_top = [c for c in cur["top"] if c not in prev["top"]]
         gone = [c for c in prev["top"] if c not in cur["top"]]
         items += len(set(cur["top"]) | set(prev["top"]))

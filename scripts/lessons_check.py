@@ -41,8 +41,14 @@ def load_register() -> list[dict]:
 
 
 def _top(path: Path) -> list[str]:
+    """'변수 중요도 TOP 10' 절의 순위 — 선별 가중치(3열)는 음수일 수 있음."""
     t = path.read_text(encoding="utf-8")
-    return [r for r in re.findall(r"^\| ([A-Za-z0-9_]+) \| -?\d\.\d+ \| [\d.]+ \|", t, re.M)][:TOP_N]
+    i = t.find("## 변수 중요도 TOP 10")
+    if i < 0:
+        return []
+    j = t.find("\n## ", i + 5)
+    sect = t[i:j if j > 0 else len(t)]
+    return re.findall(r"^\| ([A-Za-z0-9_]+) \| -?\d+\.\d+ \| -?[\d.]+ \|", sect, re.M)[:TOP_N]
 
 
 def _g1_rank_events(today: date) -> list[dict]:

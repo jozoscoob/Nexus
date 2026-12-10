@@ -25,7 +25,7 @@
     }
    },
    "id": "schedule",
-   "name": "일 07:00",
+   "name": "일 09:00",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.2,
    "position": [
@@ -328,7 +328,8 @@
     "fromEmail": "={{ $env.NEXUS_ALERT_EMAIL }}",
     "toEmail": "={{ $env.NEXUS_ALERT_EMAIL }}",
     "subject": "={{ $json.subject }}",
-    "emailFormat": "text",
+    "emailFormat": "both",
+    "html": "={{ $json.html || ('<pre style=\"font-family:Arial,Helvetica,sans-serif;font-size:10pt\">' + String($json.body || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</pre>') }}",
     "text": "={{ $json.body }}",
     "options": {
      "appendAttribution": false
@@ -456,7 +457,7 @@
     ]
    ]
   },
-  "일 07:00": {
+  "일 09:00": {
    "main": [
     [
      {

@@ -2,6 +2,8 @@
 # 새 변경을 배포할 때 맨 위에 한 줄 추가. category: code | schedule | models | agents | data_sources
 # date = 서버 배포일(KST). 메일은 직전 보고일 이후 항목만 싣고, Drive에는 전체를 날짜순 md로 매일 올림.
 changes:
+- {date: 2026-12-10, category: schedule, text: "일일 파이프라인 06:30 → 05:40 KST — 아침 메일을 승인자 기준 07:00에 맞춤(06:30 시작은 메일을 07:35로 늦췄음). 화요일 FRED 주간 환율은 수요일 반영, ECB 일별 환율이 공백을 메움"}
+- {date: 2026-12-10, category: code, text: "메일 서식 보강 — 부호 수치 색 규칙 정밀화, 링크 보호, 변경 기록 판독 실패 시 안내, G1 경보 해제 비교, Codex 오늘 검증 결과 우선 표기. GAIN 수집 기준일을 범위별로 관리"}
 - {date: 2026-12-09, category: schedule, text: "일일 파이프라인 06:00 → 06:30 KST(매일) — FRED 환율 게시(06:15 KST) 이후로 이동. 주간 작업 일요일 09:00"}
 - {date: 2026-12-09, category: data_sources, text: "ECB 기준환율 일별 수집 추가(FX_ECB_*: KRW·BRL·CNY·MYR·INR·CAD·EUR) — FRED 주간 게시 지연 보완"}
 - {date: 2026-12-09, category: data_sources, text: "GAIN Commodities 보고서 수집 경로·범위 정리"}

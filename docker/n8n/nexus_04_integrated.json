@@ -19,13 +19,13 @@
      "interval": [
       {
        "field": "cronExpression",
-       "expression": "30 6 * * *"
+       "expression": "40 5 * * *"
       }
      ]
     }
    },
    "id": "schedule",
-   "name": "화~토 06:00",
+   "name": "매일 05:40",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.2,
    "position": [
@@ -281,7 +281,7 @@
     ]
    ]
   },
-  "화~토 06:00": {
+  "매일 05:40": {
    "main": [
     [
      {

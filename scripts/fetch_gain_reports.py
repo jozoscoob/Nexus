@@ -427,7 +427,19 @@ def run(since: date, until: date, budget_s: float, dry_run: bool, scope: str = "
     if not dry_run:
         state["last_run"] = {"at": started, "since": str(since), "until": str(until), "counts": counts,
                              "per_month": per_month}
-        state["last_success_until"] = str(until)
+        # 범위별 기준일(2026-12-10) — 참고 카테고리 조회 실패·이월·다운로드 실패가 있으면 그 범위 기준일을 올리지 않음.
+        #   일부 범위만 돌린 실행이 다른 범위의 기준일을 끌어올려 빠진 날짜가 재조회 창 밖으로 밀리는 것을 막음
+        cur = state.setdefault("cursor", {})
+        for k in ("core", "commodities"):
+            cur.setdefault(k, state.get("last_success_until"))
+        if not counts["deferred"] and not counts["failed"]:
+            if scope in ("core", "all"):
+                cur["core"] = str(until)
+            if scope in ("commodities", "all") and not skipped.get("ref_error"):
+                cur["commodities"] = str(until)
+        marks = [v for v in cur.values() if v]
+        if marks:
+            state["last_success_until"] = min(marks)
         state.pop("last_error", None)
         save_state(state)
         write_catalog(state)
@@ -457,10 +469,13 @@ def main() -> int:
         return write_manifest()
     state = load_state()
     until = date.fromisoformat(a.until) if a.until else date.today()
+    keys = {"all": ("core", "commodities"), "core": ("core",), "commodities": ("commodities",)}[a.scope]
+    marks = [(state.get("cursor") or {}).get(k) or state.get("last_success_until") for k in keys]
+    marks = [m for m in marks if m]
     if a.since:
         since = date.fromisoformat(a.since)
-    elif state.get("last_success_until"):
-        since = date.fromisoformat(state["last_success_until"]) - timedelta(days=OVERLAP_DAYS)
+    elif marks:                                        # 돌릴 범위 중 가장 늦은 쪽 기준일부터 다시 조회
+        since = min(date.fromisoformat(m) for m in marks) - timedelta(days=OVERLAP_DAYS)
     else:
         since = date.fromisoformat(DEFAULT_SINCE)
     return run(since, until, a.budget_s, a.dry_run, a.scope)

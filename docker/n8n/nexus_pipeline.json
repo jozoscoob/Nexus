@@ -8,13 +8,13 @@
      "interval": [
       {
        "field": "cronExpression",
-       "expression": "30 6 * * *"
+       "expression": "40 5 * * *"
       }
      ]
     }
    },
    "id": "schedule",
-   "name": "화~토 06:00",
+   "name": "매일 05:40",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.2,
    "position": [
@@ -705,7 +705,7 @@
     "toEmail": "={{ $env.NEXUS_ALERT_EMAIL }}",
     "subject": "={{ $json.subject }}",
     "emailFormat": "both",
-        "html": "={{ $json.html || ('<pre style=\"font-family:Arial,Helvetica,sans-serif;font-size:10pt\">' + String($json.body || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</pre>') }}",
+    "html": "={{ $json.html || ('<pre style=\"font-family:Arial,Helvetica,sans-serif;font-size:10pt\">' + String($json.body || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</pre>') }}",
     "text": "={{ $json.body }}",
     "options": {
      "appendAttribution": false
@@ -755,7 +755,7 @@
     ]
    ]
   },
-  "화~토 06:00": {
+  "매일 05:40": {
    "main": [
     [
      {
