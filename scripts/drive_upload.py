@@ -67,7 +67,10 @@ def _collect(day: str, extra: list[Path]) -> list[tuple[Path, str]]:
         return [(p, p.name) for p in sorted(rdir.glob("*.md"))] if rdir.is_dir() else []
     if CATEGORY == DOCS_CATEGORY:   # docs/operations/*_YYYY_MM_DD.md — 그날 작성한 운영 문서 사본
         y, m, d = day.split("-")
-        return [(p, p.name) for p in sorted((ROOT / "docs" / "operations").glob(f"*_{y}_{m}_{d}.md"))]
+        out = [(p, p.name) for p in sorted((ROOT / "docs" / "operations").glob(f"*_{y}_{m}_{d}.md"))]
+        # 메일 HTML 사본·변경 기록은 G1 보류와 무관하게 이 폴더로도 전달(승인자 지시 2026-12-09)
+        out += [(OPS / n, n) for n in (f"daily_email_{day}.html", f"change_log_{day}.md") if (OPS / n).is_file()]
+        return out
     """(원본 경로, Drive 파일명) — G1 원본은 이름 그대로, 날짜 없는 파일은 날짜를 붙여 보존."""
     out: list[tuple[Path, str]] = []
     for base in [PIPE, *extra]:
