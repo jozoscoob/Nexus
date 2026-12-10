@@ -29,15 +29,27 @@ LABEL = {"collect_free": "수집", "te_update": "TE 시세", "digest": "비정�
          "drive_upload": "Drive 저장"}
 
 
+def _run_start(now: datetime) -> datetime:
+    """이번 실행의 시작 시각 — 오늘 첫 단계(collect_free) 로그가 있으면 그 시각, 없으면 now−4시간.
+
+    재발송처럼 실행이 끝나고 몇 시간 뒤에 요약을 다시 만들어도 오늘 아침 실행을 그대로 읽게 한다
+    (12-10 재발송이 'now 기준 4시간' 창 때문에 0단계로 나간 문제의 수정)."""
+    files = sorted(glob.glob(str(LOGS / f"{PIPELINE_JOBS[0]}_*.json")), key=lambda f: Path(f).stat().st_mtime)
+    if files:
+        t = datetime.fromtimestamp(Path(files[-1]).stat().st_mtime)
+        if t.date() == now.date() and t <= now:
+            return t - RUN_WINDOW   # collect_free 로그는 단계가 끝날 때 쓰이므로 시작 쪽으로 여유를 둔다
+    return now - RUN_WINDOW
+
+
 def _fresh_results(now: datetime) -> dict[str, dict]:
-    out = {}
+    out, start = {}, _run_start(now)
     for job in PIPELINE_JOBS:
-        files = sorted(glob.glob(str(LOGS / f"{job}_*.json")))
+        files = sorted(glob.glob(str(LOGS / f"{job}_*.json")), key=lambda f: Path(f).stat().st_mtime)
         if not files:
             continue
-        d = json.loads(Path(files[-1]).read_text(encoding="utf-8"))
-        if now - datetime.fromtimestamp(Path(files[-1]).stat().st_mtime) <= RUN_WINDOW:
-            out[job] = d
+        if datetime.fromtimestamp(Path(files[-1]).stat().st_mtime) >= start:
+            out[job] = json.loads(Path(files[-1]).read_text(encoding="utf-8"))
     return out
 
 
