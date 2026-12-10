@@ -8,13 +8,13 @@
      "interval": [
       {
        "field": "cronExpression",
-       "expression": "40 5 * * *"
+       "expression": "35 5 * * *"
       }
      ]
     }
    },
    "id": "schedule",
-   "name": "매일 05:40",
+   "name": "매일 05:35",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.2,
    "position": [
@@ -755,7 +755,7 @@
     ]
    ]
   },
-  "매일 05:40": {
+  "매일 05:35": {
    "main": [
     [
      {

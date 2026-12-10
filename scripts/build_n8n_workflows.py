@@ -144,9 +144,10 @@ def integrated(wf_id: str, name: str, cron: str, cron_label: str, stages: list[t
 #   같은 서체의 <pre>로 감쌈. 생성기를 다시 돌려도 배포본과 같아야 함(tests/test_n8n_generator_sync.py)
 MAIL_HTML = ("={{ $json.html || ('<pre style=\"font-family:Arial,Helvetica,sans-serif;font-size:10pt\">' + "
              "String($json.body || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</pre>') }}")
-# 일일 파이프라인 시작 — 끝나면 07:00 KST까지 대기 후 메일(승인자 지시 2026-12-01). 실행 시간이 약 65~75분이라
-#   05:40에 시작해야 07:00 발송이 지켜짐(2026-12-10 — 06:30 시작은 메일을 07:35로 늦췄음)
-DAILY_CRON, DAILY_LABEL = "40 5 * * *", "매일 05:40"
+# 일일 파이프라인 시작 — 끝나면 07:00 KST까지 대기 후 메일(승인자 지시 2026-12-01). 실행 시간이 75~95분으로 늘어
+#   06:00 시작은 메일을 07:15~07:35로 늦췄음(2026-12-08~10 실측). 05:00 시장 작업이 05:30경 끝나고 runner는
+#   동시 작업을 409로 거절하므로 그 직후인 05:35에 시작(2026-12-10)
+DAILY_CRON, DAILY_LABEL = "35 5 * * *", "매일 05:35"
 
 
 def email_node(name: str, pos: list[int], nid: str) -> dict:
