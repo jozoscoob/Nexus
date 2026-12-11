@@ -120,3 +120,10 @@ def test_label_and_humanize_helpers() -> None:
     assert _humanize("우회 국면(CE-013 validated) 근거") == "우회 국면(검증됨) 근거"
     t = _media_title("[정책] REPORT_DATE: 2026-09-11 CONSENSUS: 5.4 (https://x.y/z)", "X")
     assert t.startswith("발표일: 2026-09-11 시장 예상치: 5.4") and "http" not in t   # A-275: 컨센서스→시장 예상치
+
+
+def test_structured_signal_units_are_korean():
+    """2026-12-11: WASDE 예상치 행의 'MMT'가 화면에 그대로 나와 품질 점검이 실패한 회귀."""
+    from src.reporting import daily_brief as db
+    kv = dict(db._parse_kv("[WASDE] REPORT_DATE: 2026-08-12 | CONSENSUS: 124.19 MMT | ACTUAL: 124.21 MMT"))
+    assert kv["시장 예상치"] == "124.19 백만 톤" and kv["실제"] == "124.21 백만 톤"

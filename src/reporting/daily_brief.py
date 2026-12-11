@@ -195,6 +195,8 @@ def _parse_kv(note: str) -> list[tuple[str, str]]:
         val = re.sub(r"\s*\([^)]*\)\s*$", "", val) if len(val) > 40 else val   # 긴 괄호 부연 제거
         low = val.lower().strip(".")
         val_ko = _VALUE_KO.get(low, val)
+        for a, b in (("MMT", "백만 톤"), ("USc/lb", "센트/파운드")):   # 2026-12-11: 구조화 값의 단위도 한국어로(품질 점검 실패 원인)
+            val_ko = re.sub(rf"(?<![A-Za-z]){re.escape(a)}(?![A-Za-z])", b, val_ko)
         key_ko = _NOTE_KEY_KO.get(key, key.replace("_", " ").title())
         cap = 220 if key_ko in _LONG_VALUE_KEYS else 60          # A-276: 사건·발언 서사는 문장 보존
         out.append((key_ko, val_ko[:cap]))

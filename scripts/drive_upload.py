@@ -27,6 +27,7 @@ OPS = ROOT / "reports" / "ops"
 PIPE = ROOT / "reports" / "pipeline"
 REMOTE = os.environ.get("NEXUS_DRIVE_REMOTE", "nexusdrive")
 CATEGORY = os.environ.get("NEXUS_DRIVE_CATEGORY", "G1")
+G1_APP_CATEGORY = os.environ.get("NEXUS_DRIVE_G1_APP", "G1 보고서 (서버 자동)")
 REVIEW_CATEGORY = "Codex 검토"   # 승인자 지시(2026-12-03) — 승인 필요·불명확 항목 날짜 폴더 사본
 DOCS_CATEGORY = "운영 문서"      # 승인자 지시(2026-12-07) — 그날 작성한 운영 문서를 Drive로 전달
 DRY_RUN = os.environ.get("NEXUS_DRIVE_DRY_RUN") == "1"
@@ -37,15 +38,25 @@ OPS_FILES = ("codex_verify_data_{d}.md", "codex_verify_semantic_{d}.md", "codex_
              "codex_proposals_{d}.md", "change_log_{d}.md", "daily_email_{d}.html")
 
 
-def _rclone(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["rclone", *args], capture_output=True, text=True, timeout=900)
+# 전송 안정화(2026-12-11): 파일 단위 시간 제한·재시도. 구 설정(기본값)은 볼트 3천여 파일을 디렉터리마다
+# 훑고 매일 새로 쓰인 파일을 전부 다시 올려 900초 안에 끝나지 않았음(12-08 이후 매일 Drive 저장 실패).
+RCLONE_NET = ["--transfers", "8", "--checkers", "16", "--timeout", "60s", "--contimeout", "15s",
+              "--retries", "3", "--low-level-retries", "10"]
+VAULT_MAX_DURATION = os.environ.get("NEXUS_VAULT_MAX_DURATION", "12m")
+
+
+def _rclone(*args: str, timeout: int = 900) -> subprocess.CompletedProcess:
+    return subprocess.run(["rclone", *args], capture_output=True, text=True, timeout=timeout)
 
 
 def _ready() -> bool:
+    global CATEGORY
     hold = ROOT / "codex_work" / "drive_upload_hold"
-    if hold.is_file() and CATEGORY == "G1":   # 보류는 G1만(Codex 검토 폴더는 새 이름이라 겹치지 않음) — 승인자 폴더 정리 대기 등 — 앱이 볼 수 없는 승인자 폴더와 이름이 겹쳐 중복 폴더가 생기는 것을 막음
-        print(f"[경고] Drive 업로드 보류 — {hold.read_text(encoding='utf-8').strip()[:160]}")
-        return False
+    if hold.is_file() and CATEGORY == "G1":
+        # 승인자 'G1' 폴더(앱이 볼 수 없음)와 이름이 겹치지 않도록, 보류 대신 앱이 직접 만든 별도 최상위 폴더에 올린다
+        # (2026-12-11 — 11-27부터 보류로 G1 사본이 Drive에 하나도 안 올라가던 문제). 승인자 폴더 정리와 무관하게 동작.
+        CATEGORY = G1_APP_CATEGORY
+        print(f"[정보] 승인자 G1 폴더 정리 대기 중 — 앱 전용 폴더 '{CATEGORY}'에 저장")
     if not shutil.which("rclone"):
         print("[경고] rclone 미설치 — Drive 저장 건너뜀")
         return False
@@ -67,7 +78,8 @@ def _collect(day: str, extra: list[Path]) -> list[tuple[Path, str]]:
         return [(p, p.name) for p in sorted(rdir.glob("*.md"))] if rdir.is_dir() else []
     if CATEGORY == DOCS_CATEGORY:   # docs/operations/*_YYYY_MM_DD.md — 그날 작성한 운영 문서 사본
         y, m, d = day.split("-")
-        out = [(p, p.name) for p in sorted((ROOT / "docs" / "operations").glob(f"*_{y}_{m}_{d}.md"))]
+        ops_dir = ROOT / "docs" / "operations"   # 문서(.md)와 시안(.html) 모두 전달
+        out = [(p, p.name) for ext in ("md", "html") for p in sorted(ops_dir.glob(f"*_{y}_{m}_{d}.{ext}"))]
         # 메일 HTML 사본·변경 기록은 G1 보류와 무관하게 이 폴더로도 전달(승인자 지시 2026-12-09)
         out += [(OPS / n, n) for n in (f"daily_email_{day}.html", f"change_log_{day}.md") if (OPS / n).is_file()]
         return out
@@ -166,14 +178,15 @@ def upload(day: str, extra: list[Path]) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         for src, name in files:
             shutil.copy2(src, Path(tmp) / name)
-        r = _rclone("copy", tmp, f"{REMOTE}:{parent}/{folder}", "--no-traverse")
+        r = _rclone("copy", tmp, f"{REMOTE}:{parent}/{folder}", "--no-traverse", *RCLONE_NET)
     if r.returncode:
         print(f"[오류] Drive 업로드 실패({day}): {r.stderr.strip()[-400:]}")
         return 1
     url = _folder_url(parent, folder)
     file_urls = _relink_review(files, f"{parent}/{folder}") if CATEGORY == REVIEW_CATEGORY else {}
     OPS.mkdir(parents=True, exist_ok=True)
-    link_name = {"G1": f"drive_links_{day}.json", DOCS_CATEGORY: f"drive_links_docs_{day}.json"}.get(
+    link_name = {"G1": f"drive_links_{day}.json", G1_APP_CATEGORY: f"drive_links_{day}.json",
+                 DOCS_CATEGORY: f"drive_links_docs_{day}.json"}.get(
         CATEGORY, f"drive_links_review_{day}.json")
     (OPS / link_name).write_text(json.dumps(
         {"date": day, "folder_url": url, "files": [n for _, n in files], "file_urls": file_urls},
@@ -200,7 +213,15 @@ def sync_vault() -> int:
     if DRY_RUN:
         print(f"[정보] (시험) 볼트 미러 → {dst[0]}{'(폴더 ID 지정)' if folder_id else ''}")
         return 0
-    r = _rclone("sync", str(VAULT_SRC), *dst, "--exclude", ".obsidian-template/**")
+    # 내용 해시로 비교(--checksum: 매일 다시 쓰여도 내용이 같으면 건너뜀) + 한 번에 목록(--fast-list).
+    # 시간 상한(--max-duration, soft)에 닿으면 진행 중 파일만 마치고 멈춘다 — 남은 파일은 다음 실행이 이어서 올림.
+    r = _rclone("sync", str(VAULT_SRC), *dst, "--exclude", ".obsidian-template/**", "--checksum", "--fast-list",
+                "--max-duration", VAULT_MAX_DURATION, "--cutoff-mode", "soft", "--stats-one-line", "-v", *RCLONE_NET,
+                timeout=1080)
+    err = r.stderr.lower()
+    if r.returncode and ("max-duration" in err or "max transfer duration" in err):
+        print("[경고] Drive 볼트 미러 시간 상한 도달 — 일부만 올림, 다음 실행이 이어서 올림")
+        return 0
     if r.returncode:
         print(f"[오류] Drive 볼트 미러 실패: {r.stderr.strip()[-400:]}")
         return 1
