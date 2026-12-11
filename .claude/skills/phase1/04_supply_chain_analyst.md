@@ -2,7 +2,7 @@
 > **Type**: Phase 1 Specialist — Logistics Intelligence, CFR Optimization, Value Chain Monitoring
 > **Model**: Claude Opus 5.5 · high — 정본 `.claude/agents/p104-supply-chain-analyst.md` frontmatter · `skills/INDEX.md` (2026-12-09)
 > **Invoke**: `/p1-04` · `/supply-chain` · `/logistics` · `/scl-brief`
-> **Secondary LLM**: Perplexity Pro (real-time freight/port news) via `LLMRouter(TaskType.REAL_TIME_RESEARCH)`
+> **Secondary LLM**: OpenAI via `LLMRouter(TaskType.REAL_TIME_RESEARCH)` (2026-12-11 Perplexity 제거 — 웹 검색 없음)
 > **WBS Tasks**: 1.4.4 (공급망·물류 리스크 평가)
 > **NotebookLM**: NLM-05 (Supplier & Counterparty Intelligence)
 
@@ -62,8 +62,8 @@ Before any analysis, execute in order:
 | BDI (Baltic Dry Index) | `shipping_indices.parquet` | >2σ above 90-day rolling mean | ↑ CFR floor |
 | BCAA (Shanghai Containerized Freight Index) | `shipping_indices.parquet` | >2σ above 90-day rolling mean | ↑ container surcharges |
 | GPR Index | `geopolitical_indices.parquet` | **≥200** (2× baseline ~100) | Chokepoint activation risk |
-| Maritime war-risk insurance premium | Perplexity proxy | >3× normal rate | ↑ CFR surcharge |
-| Hormuz / Suez / Panama / Malacca wait time | Perplexity proxy | >5 days average | Lead-time extension |
+| Maritime war-risk insurance premium | 수집 중단(2026-12-11 Perplexity 제거) — 수동 확인 | >3× normal rate | ↑ CFR surcharge |
+| Hormuz / Suez / Panama / Malacca wait time | PortWatch·AIS (2026-12-11 Perplexity 제거) | >5 days average | Lead-time extension |
 
 > **GPR Threshold** (MEMORY A-062): Caldara & Iacoviello GPR Index baseline ≈ 100. Alert at ≥ 200.
 > The legacy research paper scale (0.022 threshold) is **deprecated** — never use it.
@@ -116,9 +116,9 @@ result = router.route(
 
 | Origin | Export Port | Avg CFR Lead Days | Current CFR (USD/MT) | vs. 90-day Avg | Recommended Allocation |
 |---|---|---|---|---|---|
-| U.S. Gulf | New Orleans / Houston | 45–50 days | [Perplexity] | ±% | [%] |
-| Brazil | Santos / Paranaguá | 40–45 days | [Perplexity] | ±% | [%] |
-| Argentina | Rosario | 40–45 days | [Perplexity] | ±% | [%] |
+| U.S. Gulf | New Orleans / Houston | 45–50 days | [관세청 CIF 실측] | ±% | [%] |
+| Brazil | Santos / Paranaguá | 40–45 days | [관세청 CIF 실측] | ±% | [%] |
+| Argentina | Rosario | 40–45 days | [관세청 CIF 실측] | ±% | [%] |
 
 **Price Arbitrage Rules:**
 - Brazil–U.S. CFR spread > USD 20/MT → recommend Brazil origin

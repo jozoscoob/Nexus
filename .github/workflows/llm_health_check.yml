@@ -22,29 +22,7 @@ jobs:
 
       # ── LLM APIs ────────────────────────────────────────────────────────────
 
-      - name: Check Perplexity API
-        continue-on-error: true   # 단일 API 실패가 후속 점검을 막지 않음 (Session 40)
-        env:
-          PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
-        run: |
-          python - <<'EOF'
-          import os
-          from openai import OpenAI
-          # MEMORY L-006/L-007: 모델명 상수 사용 — 하드코딩 금지
-          # 현행 모델명: sonar (구: llama-3.1-sonar-small-128k-online)
-          PING_MODEL = "sonar"
-          client = OpenAI(
-              api_key=os.environ["PERPLEXITY_API_KEY"],
-              base_url="https://api.perplexity.ai"
-          )
-          r = client.chat.completions.create(
-              model=PING_MODEL,
-              messages=[{"role": "user", "content": "Ping: respond with OK only"}]
-          )
-          assert "ok" in r.choices[0].message.content.lower(), \
-              f"Perplexity 응답 이상: {r.choices[0].message.content}"
-          print("✅ Perplexity API 정상")
-          EOF
+      # 2026-12-11: Perplexity 점검 스텝 제거(Perplexity 전면 제거 — 서버 키 미등록).
 
       # C-012(조정자 지시): Gemini 전면 배제 — 점검 스텝 제거. 교차검증은 OpenAI
       # gpt-5.6-sol/luna(config/llm_cross_validation.json)가 전담한다.

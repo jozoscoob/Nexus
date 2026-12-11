@@ -2,7 +2,7 @@
 > **Type**: Phase 1 Specialist — Variable Importance, Risk Alerting, Korean Market Modeling
 > **Model**: Claude Opus 5.5 · high — 정본 `.claude/agents/p101-commodity-analyst.md` frontmatter · `skills/INDEX.md` (2026-12-09)
 > **Invoke**: `/p1-01` · `/commodity` · `/risk-alert` · `/trade-brief`
-> **Secondary LLM**: Perplexity Pro (real-time research) via `LLMRouter(TaskType.REAL_TIME_RESEARCH)`
+> **Secondary LLM**: OpenAI via `LLMRouter(TaskType.REAL_TIME_RESEARCH)` (2026-12-11 Perplexity 제거 — 웹 검색 없음)
 > **WBS Tasks**: 1.4.1 (시장 인텔리전스 브리프) · 1.4.5 (상위 20 변수 선정) · 1.4.6 (변수 점수화)
 > **NotebookLM**: NLM-01 (Soybean Oil Market Intelligence) · NLM-04 (Regulatory Environment)
 
@@ -51,7 +51,7 @@ If any artifact is missing: state `"정보 없음 — 컨텍스트에서 확인 
 | `src/analytics/importance_matrix.json` | SHAP-derived feature rankings | Load if exists; note absence if not |
 | `docs/research_desk/MEMORY.md` | Prior trade signals + Procurement feedback | Load if exists; create stub if not |
 | 저장소 parquet `data/raw/*.parquet` | Live pipeline data (inventory, import stats, connectors) | Must be within 5 business days |
-| Perplexity (via LLMRouter) | Real-time market news, freight indices, USDA/WASDE releases | Pull at session start |
+| RSS 다이제스트 (Perplexity 2026-12-11 제거) | Real-time market news, USDA/WASDE releases | Pull at session start |
 | NLM-01 (NotebookLM) | Price reports, analyst research, CBOT summaries | Human query → paste cited summary into context |
 | NLM-04 (NotebookLM) | EPA RFS, Korea RFS, tariff schedules, trade policy | Human query → paste cited summary into context |
 
@@ -85,10 +85,10 @@ Identify the current **top-5 macro/micro factors** driving SBO prices.
 | Variable | Source | Env | Signal Direction | Lag to SBO Price |
 |---|---|---|---|---|
 | WASDE Ending Stocks (SBO) | USDA PSD API (no key) | 로컬 runner 컨테이너 | Inverse (↓ stocks → ↑ price) | Release day + 1 week |
-| US EPA RFS D4 RIN Mandate | EPA / Perplexity | Claude Code + Perplexity | Positive (↑ mandate → ↑ bio-demand) | Policy cycle (quarterly) |
+| US EPA RFS D4 RIN Mandate | EPA / RSS 다이제스트 | Claude Code + RSS 다이제스트 | Positive (↑ mandate → ↑ bio-demand) | Policy cycle (quarterly) |
 | ENSO Phase (Niño 3.4 Index) | NOAA CPC API (no key) | 로컬 runner 컨테이너 | Non-linear (La Niña → ↓ SA crop → ↑ price) | 3–6 months |
-| Palm Oil Parity (CPO CIF Korea) | Perplexity | Claude Code + Perplexity | Substitute (↑ CPO premium → ↑ SBO demand) | 1–2 weeks |
-| BDI / SCFI | Perplexity (B-003 blocker for direct API) | Claude Code + Perplexity | Positive (↑ freight → ↑ CFR cost) | Immediate |
+| Palm Oil Parity (CPO CIF Korea) | 관세청 CIF·TE CPO (Perplexity 2026-12-11 제거) | Claude Code | Substitute (↑ CPO premium → ↑ SBO demand) | 1–2 weeks |
+| BDI / SCFI | shipping_connector BDI (Perplexity 2026-12-11 제거) | Claude Code | Positive (↑ freight → ↑ CFR cost) | Immediate |
 
 #### SHAP Ranking Logic
 ```python
@@ -101,7 +101,7 @@ if matrix_path.exists():
         importance = json.load(f)
     top5 = sorted(importance["features"], key=lambda x: x["shap_abs_mean"], reverse=True)[:5]
 else:
-    # Phase 1: provisional ranking via Perplexity real-time retrieval
+    # Phase 1: provisional ranking via REAL_TIME_RESEARCH (OpenAI — 2026-12-11 Perplexity 제거)
     from src.utils.llm_router import LLMRouter, TaskType
     router = LLMRouter()
     market_context = router.query(
@@ -166,11 +166,11 @@ Model Korean domestic SBO demand by integrating primary (internal company) and s
 #### Demand Model Data Sources
 | Component | Source | Env | Update Frequency |
 |---|---|---|---|
-| National SBO import volume | KOSIS (통계청) 품목별 수입통계 | Claude Code + Perplexity | Monthly |
-| Domestic SBO production | KREI (한국농촌경제연구원) | Claude Code + Perplexity | Quarterly |
-| Biodiesel demand (RFS mandate) | Korea Energy Agency (KEA) | Claude Code + Perplexity | Quarterly |
-| CPO CIF Korea (substitute) | Perplexity | Claude Code + Perplexity | Weekly |
-| Sunflower Oil EU Spot (substitute) | Perplexity | Claude Code + Perplexity | Weekly |
+| National SBO import volume | KOSIS (통계청) 품목별 수입통계 | Claude Code | Monthly |
+| Domestic SBO production | KREI (한국농촌경제연구원) | Claude Code | Quarterly |
+| Biodiesel demand (RFS mandate) | Korea Energy Agency (KEA) | Claude Code | Quarterly |
+| CPO CIF Korea (substitute) | 관세청 CIF (Perplexity 2026-12-11 제거) | Claude Code | Weekly |
+| Sunflower Oil EU Spot (substitute) | TE 해바라기유 (Perplexity 2026-12-11 제거) | Claude Code | Weekly |
 
 #### Korea-Specific Demand Factors
 

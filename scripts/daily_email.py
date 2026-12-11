@@ -48,7 +48,6 @@ JOB_NAME = {"collect_free": "Collect", "te_update": "TE prices", "codex_summariz
 SEVERITY = {"치명": "critical", "높음": "high", "참고": "note"}
 # 실패·건너뜀 → 해결책/대안(규칙표). 위에서부터 첫 일치 적용
 REMEDIES = [
-    (r"PERPLEXITY", None),   # 구독 해지 — 실패로 보고하지 않음
     (r"401|credentials|인증 실패", "The source rejected the API key. Check or renew the key; until then the last good data is used."),
     (r"429|rate.?limit|slow down|409", "Rate-limited by the source. It retries on the next run with wider spacing; last good data stays in use."),
     (r"timed out|timeout|Timeout", "The source did not answer in time. It retries on the next run; last good data stays in use. Three misses in a row get a longer timeout or a quieter time slot."),
@@ -493,6 +492,28 @@ def _changes(today: date) -> tuple[list[dict], date | None]:
     return rows, last
 
 
+def _model_check_line() -> str | None:
+    """월간 모델 점검(scripts/model_benchmark_check.py) — 생성 36시간 안이면 4부에 한 줄. 교체는 하지 않음."""
+    files = sorted(OPS.glob("model_benchmark_*.json"))
+    if not files:
+        return None
+    try:
+        d = json.loads(files[-1].read_text(encoding="utf-8"))
+        made = datetime.fromisoformat(d["generated_at"])
+    except (ValueError, KeyError, OSError) as e:
+        print(f"[경고] 월간 모델 점검 보고 판독 실패 — 메일 줄 생략: {e}")
+        return None
+    if (datetime.now() - made).total_seconds() > 36 * 3600:
+        return None
+    scores = [f"{v['label']} {v['score']:.1f}%" for pg in d.get("pages", {}).values()
+              for v in pg.get("ours", {}).values() if v.get("score") is not None]
+    cands = d.get("candidates", [])
+    tail = (f"{len(cands)} candidate(s): " + ", ".join(f"{c['model']} {c['score']:.1f}% ({c['verdict']})"
+                                                        for c in cands[:3])) if cands else "no candidate above the assigned models"
+    return (f"Monthly model check ({files[-1].stem[-7:]}): {', '.join(scores[:4]) or 'no score found'}; {tail}. "
+            "Nothing is switched without your approval.")
+
+
 def _subject(res: dict[str, dict], today: date, totals: list) -> str:
     failed = [j for j, d in res.items() if d.get("failed")]
     parts = [f"{STAGE.get(j, (j, '실패'))[0]} 단계 {STAGE.get(j, (j, '실패'))[1]}" for j in failed]
@@ -680,6 +701,9 @@ def build(res: dict[str, dict], today: date) -> dict:
     overdue = [s for s in (g.get("stale", []) if g else []) if s[1].startswith("🚨") and int(s[2]) > 3 * int(s[3])]
     bar += [f"Data: {_cat_en(k)} is {a} business days old against a limit of {b}. Refresh or replace the source."
             for k, _, a, b in overdue[:2]]
+    mc = _model_check_line()
+    if mc:
+        bar.append(mc)
     sec(P4, "Direction of the daily workflow", bar or ["Nothing today met the bar for a workflow change."])
     keyless = sorted({src for src, fix in _skipped(res) if "No API key" in fix})
     manual = [k for k, flag, _a, _b2 in (g.get("stale", []) if g else []) if flag.startswith("📥")]

@@ -5,12 +5,11 @@ LLM 라우터 — 작업 유형에 따라 최적 LLM으로 자동 라우팅.
 구독 기준 (2025-04 기준):
   (Gemini: C-012로 전면 배제 — LARGE_DOCUMENT는 OpenAI로 라우팅)
   OpenAI Business → GPT-4o (GPT4O_MODEL) / GPT-4o-mini (GPT4O_MINI_MODEL)
-  Perplexity Pro  → sonar-pro (PERPLEXITY_ONLINE_MODEL) / sonar-deep-research (PERPLEXITY_LARGE_MODEL)
   Claude Pro      → Claude Code 세션 직접 처리 (CLAUDE_NATIVE passthrough)
 
 라우팅 기준:
-  REAL_TIME_RESEARCH   → Perplexity sonar-pro  (실시간 웹, 최신 시장 데이터)
-  DEEP_RESEARCH        → Perplexity sonar-deep-research  (심층 조사, 고비용)
+  REAL_TIME_RESEARCH   → OpenAI GPT-4o-mini/4o  (2026-12-11 Perplexity 제거 — 웹 검색 없음, 최신 시황은 RSS 다이제스트·Codex 보고서 참조)
+  DEEP_RESEARCH        → OpenAI GPT-4o  (2026-12-11 Perplexity 제거 — 심층 조사도 OpenAI로 라우팅)
   LARGE_DOCUMENT       → Gemini 2.5 Pro  (문서 > 50 페이지, 멀티모달)
   STRUCTURED_EXTRACT   → OpenAI GPT-4o-mini/4o  (JSON/표 추출, 산술 검증)
   CLAUDE_NATIVE        → passthrough  (코드 생성, 복잡한 추론 — Claude가 직접 처리)
@@ -21,10 +20,6 @@ from __future__ import annotations
 from enum import Enum
 from typing import Optional
 
-from src.utils.perplexity_client import (
-    query_perplexity,
-    PERPLEXITY_LARGE_MODEL,
-)
 from src.utils.gemini_client import count_tokens   # C-012: Gemini 라우팅 배제 — 토큰 계수 유틸만 유지
 from src.utils.openai_client import query_openai, GPT4O_MODEL, GPT4O_MINI_MODEL
 
@@ -34,8 +29,8 @@ LARGE_DOCUMENT_TOKEN_THRESHOLD = 30_000
 
 class TaskType(Enum):
     """에이전트가 쿼리 시 지정하는 작업 유형."""
-    REAL_TIME_RESEARCH = "real_time_research"   # Perplexity sonar-pro: 최신 시세, 지정학, 기후
-    DEEP_RESEARCH = "deep_research"             # Perplexity sonar-deep-research: 심층 조사 (고비용)
+    REAL_TIME_RESEARCH = "real_time_research"   # OpenAI GPT-4o-mini/4o (2026-12-11 Perplexity 제거)
+    DEEP_RESEARCH = "deep_research"             # OpenAI GPT-4o (2026-12-11 Perplexity 제거)
     LARGE_DOCUMENT = "large_document"           # Gemini 2.5 Pro: WASDE, EPA RFS 원문, 보고서
     STRUCTURED_EXTRACT = "structured_extract"   # OpenAI GPT-4o: JSON/표 출력, 산술 검증
     CLAUDE_NATIVE = "claude_native"             # Claude passthrough: 코드, 심층 추론
@@ -60,7 +55,7 @@ class LLMRouter:
     사용 예시:
         router = LLMRouter()
 
-        # 실시간 시장 조사 (Perplexity)
+        # 시장 조사 질의 (OpenAI — 2026-12-11 Perplexity 제거)
         result = router.query(
             TaskType.REAL_TIME_RESEARCH,
             "2026년 4월 기준 대두유 선물가격 동향 및 주요 변동 요인",
@@ -106,20 +101,13 @@ class LLMRouter:
             LLM 응답 텍스트
         """
         if task_type == TaskType.REAL_TIME_RESEARCH:
-            # sonar-pro: 실시간 웹 검색 — 기본 연구 작업
-            kwargs = {}
-            if use_powerful_model:
-                kwargs["model"] = PERPLEXITY_LARGE_MODEL
-            if system_prompt:
-                kwargs["system_prompt"] = system_prompt
-            return query_perplexity(prompt, **kwargs)
+            # 2026-12-11 Perplexity 제거 — OpenAI로 재라우팅 (웹 검색 없음)
+            model = GPT4O_MODEL if use_powerful_model else GPT4O_MINI_MODEL
+            return query_openai(prompt, system_prompt=system_prompt, model=model)
 
         elif task_type == TaskType.DEEP_RESEARCH:
-            # sonar-deep-research: 심층 조사 — 고비용, 명시적 선택 시만 사용
-            kwargs = {"model": PERPLEXITY_LARGE_MODEL}
-            if system_prompt:
-                kwargs["system_prompt"] = system_prompt
-            return query_perplexity(prompt, **kwargs)
+            # 2026-12-11 Perplexity 제거 — 심층 조사도 OpenAI 상위 모델로 재라우팅
+            return query_openai(prompt, system_prompt=system_prompt, model=GPT4O_MODEL)
 
         elif task_type == TaskType.LARGE_DOCUMENT:
             # C-012(2026-08-11): Gemini 전면 배제 — OpenAI로 재라우팅.

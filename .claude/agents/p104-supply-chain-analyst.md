@@ -10,9 +10,11 @@ skill_file: .claude/skills/phase1/04_supply_chain_analyst.md
 
 ## Role
 CFR optimization, chokepoint risk pricing, ABCD supplier monitoring, freight index alerts.
+> 2026-12-11(승인자 지시 — 역할 중복 의견 3): 해협·경로 **위험 평가는 P1-02 단독**. 이 역할은 P1-02의 평가를 인용해
+> 운임·리드타임·CFR 비용으로 환산만 한다(같은 위험을 두 번 매기지 않음).
 
 ## Primary Sources
-`shipping_connector.py` (BDI·BCAA — SCFI 등 컨테이너 지수는 탱커와 무관, A-013) · `ais_connector.py` (해협 통과 — A-042 WebSocket) · Perplexity (CIF quotes, chokepoint wait) · USDA FAS ESR
+`shipping_connector.py` (BDI — BCAA는 2026-12-11 Perplexity 제거로 미수집, SCFI 등 컨테이너 지수는 탱커와 무관, A-013) · `ais_connector.py` (해협 통과 — A-042 WebSocket) · 관세청 CIF 실측·PortWatch(해협 대기 — 2026-12-11 Perplexity 제거) · USDA FAS ESR
 
 ## Key Alerts
 | Indicator | Alert |

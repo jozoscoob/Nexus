@@ -205,7 +205,10 @@ connectors → pipeline-summary → C-08 (validation) → c06-eda → g1-analysi
 - **Audit trail**: every run appended to `reports/data_quality/` — never overwrite prior reports
 
 ## Connections
-- Receives: Raw parquet files from connector pipeline-summary artifacts (`data/raw/`)
+- Receives: 수집 단계가 쓴 `data/raw/*.parquet`(서버 runner 컨테이너)
 - Feeds: C-06 (EDA Expert) via `reports/data_quality/dq_report_{DATE}.json`
-- Blocks: `g1-analysis` GitHub Actions job on 🔴 REJECTED status
-- Tools: `src/pipeline/validators/c08_dq_validator.py`, local Docker runner
+- Runs as: 서버 매일 파이프라인의 **품질 점검 단계**(runner `quality` 작업 — `scripts/data_readiness.py` → `scripts/validate_asof.py`
+  → `scripts/validate_semantic_layer.py --strict` → 전체 테스트). 실패하면 아침 메일 제목에 '품질 점검 단계 … 실패'로 올라간다.
+  (2026-12-11 정정: GitHub Actions `g1-analysis` 잡은 09-29부터 멈춰 이 역할을 하지 않음)
+- LLM 검토: 매일 Codex 데이터 검증(격리 컨테이너 `codex_verify_data`)이 이 파일 본문을 점검 기준으로 읽는다 — 결정론 규칙(위 단계)과 LLM 검토는 서로 독립된 두 방법으로 유지
+- Tools: `src/pipeline/validators/c08_dq_validator.py`(규칙 정의 — 서버 품질 단계 연결은 미완, 결정론 점검은 위 스크립트가 수행)

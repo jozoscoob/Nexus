@@ -6,7 +6,6 @@ This package contains the multi-LLM routing layer for Project Nexus.
 - `llm_router.py`      — Task-type-based routing to the optimal LLM
 - `openai_client.py`   — OpenAI GPT wrapper (structured extraction, arithmetic)
 - `gemini_client.py`   — Gemini wrapper (large documents, multi-modal)
-- `perplexity_client.py` — Perplexity wrapper (real-time web intelligence)
 
 ## Usage
 ```python

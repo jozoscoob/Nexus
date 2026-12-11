@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-일별 비정형 신호 다이제스트 — Perplexity 수집분 요약 (A-163 · 조정자 지시 8/14)
+일별 비정형 신호 다이제스트 (A-163 · 조정자 지시 8/14)
 
-지시: "Perplexity로 수집하는 비정형 데이터는 일 단위 갱신이 가능하므로
-      매일 확인·수집·요약할 것."
+지시: "일 단위 갱신이 가능한 비정형 데이터는 매일 확인·수집·요약할 것."
+2026-12-11 Perplexity 제거: 정책 뉴스·지정학 이벤트·BCAA 등 프록시 지표는 더 이상 수집되지 않는다
+  (레지스트리에는 아카이브 과거 행·온톨로지 브리지(C12) 정합을 위해 코드를 남겨 둠).
+  정책·사건 서술은 RSS 전문 매체가, 해협 위험은 AIS·PortWatch가 담당.
 
-동작: 당일 수집된 실시간 프록시 지표(지정학·해협·정책뉴스·운임·기상특보)를
+동작: 당일 수집된 실시간 지표(지정학·해협·기상특보·RSS 전문 매체)를
       data/raw parquet에서 모아 하나의 한국어 다이제스트로 렌더링한다.
-      수치와 함께 note(Perplexity 근거 발췌)를 보존해 '요약'이 되게 한다.
+      수치와 함께 note(근거 발췌)를 보존해 '요약'이 되게 한다.
 
 출력: reports/market/daily_unstructured_digest_{YYYY-MM-DD}.md
       (+ stdout — 워크플로우가 GITHUB_STEP_SUMMARY로 노출)
@@ -196,7 +198,7 @@ RSS_SOURCES = {
         _bing("apnews.com", _TOPIC_AP_WORLD),
         "https://apnews.com/world-news"],
     # S&P Global Commodity Insights: 공개 RSS 부재 추정 — 자동 수집 미등재(실패 소음 방지).
-    # 부록 인사이트는 Perplexity 프록시 경유 요약으로 커버 (egress에는 열람용 등재)
+    # 부록 인사이트는 자동 수집 없음(구 Perplexity 프록시 경유 요약은 2026-12-11 제거 — egress에는 열람용 등재)
 }
 # SBO·유지 관련 기사만 통과 — A-269(2026-09-14) 재설계:
 #   ① 영문은 제목+요약 소문자 부분 일치(종전과 동일), 단 'saf'는 safety에 걸리므로 단어 경계 정규식으로만.
@@ -222,7 +224,7 @@ NOTE_BUDGET = 2400                                         # A-284: 한국어 �
 DESC_CHARS = 400                                           # A-284: 요약 저장 160→400자(승인자 지시 — 본문 근거 보존)
 _TAG_RE = re.compile(r"<[^>]+>")
 
-# S-VALID(Codex 2026-12-07): Perplexity 프록시가 연도(2025·2026)·순번(1·11·12)을 값으로 오추출하는
+# S-VALID(Codex 2026-12-07): 구 Perplexity 프록시가 연도(2025·2026)·순번(1·11·12)을 값으로 오추출하던
 # 사례 — 물리·정의 범위 밖 값은 결측으로 바꾸고 원값은 note에 남긴다(추정 보정 금지).
 VALUE_RANGES: dict[str, tuple[float, float]] = {
     "BRAZIL_HARVEST_PROGRESS": (0.0, 100.0),   # 수확 진척률 %
@@ -701,7 +703,7 @@ def main() -> int:
 
     got = {r["indicator"] for r in rows}
     lines = [f"# 일별 비정형 신호 다이제스트 — {date.today()}", "",
-             "> Perplexity·실시간 프록시 수집분의 당일 요약 (조정자 지시 8/14 · A-163).",
+             "> 실시간 신호·RSS 전문 매체 수집분의 당일 요약 (조정자 지시 8/14 · A-163).",
              "> 수치와 함께 근거 발췌(note)를 보존한다 — S-5 출처보존.", ""]
     missing_all: list[str] = []
     for cat, inds in DAILY_UNSTRUCTURED.items():
@@ -855,7 +857,7 @@ def _emit_ontology_candidates(rows: list[dict]) -> None:
                 "page": 1,                            # 다이제스트 단일 페이지 산출물
                 "exact_quote": (r.get("note") or "")[:300],
             }],
-            "source_name": r.get("source", "perplexity_proxy"),
+            "source_name": r.get("source", "daily_digest"),
         })
     if not cands:
         print("[후보 큐] 임계 초과 신호 없음 — 온톨로지 후보 미생성")

@@ -1,6 +1,6 @@
 {
   "_comment": "핀된 LLM 모델 목록 — check_llm_models.py가 라이브 API와 비교. 업그레이드 시 수동 검토 후 갱신.",
-  "_last_reviewed": "2026-12-09",
+  "_last_reviewed": "2026-12-11",
   "openai": [
     "gpt-4o",
     "gpt-4o-mini",
@@ -14,16 +14,10 @@
     "claude-opus-5-5",
     "claude-sonnet-5-5"
   ],
-  "perplexity": [
-    "sonar-pro",
-    "sonar",
-    "sonar-deep-research",
-    "sonar-reasoning-pro"
-  ],
   "role_assignments": {
     "_comment": "에이전트별 역할 최적 모델 매핑 (llm_router.py 기준)",
-    "REAL_TIME_RESEARCH": "sonar-pro",
-    "DEEP_RESEARCH": "sonar-deep-research",
+    "REAL_TIME_RESEARCH": "gpt-4o-mini",
+    "DEEP_RESEARCH": "gpt-4o",
     "LARGE_DOCUMENT": "gpt-5.6-sol",
     "STRUCTURED_EXTRACT": "gpt-4o-mini",
     "CLAUDE_NATIVE": "claude-sonnet-5-5"
@@ -58,16 +52,12 @@
       "claude-sonnet-5-5",
       "high"
     ],
-    "C-02": [
-      "gpt-6-luna",
-      "high"
-    ],
     "C-03": [
       "claude-opus-5-5",
       "high"
     ],
     "C-04": [
-      "gpt-6-luna",
+      "gpt-6.2-sol",
       "high"
     ],
     "C-05": [
@@ -85,6 +75,9 @@
     "C-08": [
       "claude-opus-5-5",
       "medium"
-    ]
+    ],
+    "_merged": {
+      "C-02": "P1-05 (2026-12-11 — 역할 중복 의견 4)"
+    }
   }
 }

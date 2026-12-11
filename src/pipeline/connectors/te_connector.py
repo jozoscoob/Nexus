@@ -11,7 +11,7 @@ Trading Economics API 참고:
 커버리지 확인 (조사 결과):
   - BDI: ✅ 제공 (tradingeconomics.com/commodity/baltic)
   - CPO: ✅ 제공 (tradingeconomics.com/commodity/palm-oil)
-  - BCAA (식물성유지탱커): ❌ 미제공 — Perplexity 프록시 사용 (shipping_connector.py)
+  - BCAA (식물성유지탱커): ❌ 미제공 — 미수집(2026-12-11 Perplexity 프록시 제거, 무료 대안 없음)
   - CBOT ZL=F: ❌ 미제공 — yfinance 사용 (commodity_connector.py)
 
 실행 환경: 로컬 Docker(n8n → runner 컨테이너) 또는 GitHub Actions

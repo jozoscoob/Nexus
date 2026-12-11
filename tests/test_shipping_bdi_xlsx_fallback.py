@@ -1,22 +1,14 @@
 """해운 BDI 3순위 폴백 — 저장소 TE xlsx 스냅샷 사본(A-263).
 
-런 #97 유형(TE 409 + stooq 404 → Perplexity BCAA 1행만 저장 → MIN_ROWS 게이트)을 막는 장치.
-openai는 이 커넥터가 모듈 수준에서 import하지만 이 테스트 경로에서는 쓰이지 않으므로 stub 처리.
+런 #97 유형(TE 409 + stooq 404 → BCAA 프록시 1행만 저장 → MIN_ROWS 게이트)을 막는 장치.
+BCAA 프록시(Perplexity)는 2026-12-11 제거 — 커넥터는 더 이상 openai를 import하지 않음.
 """
 from __future__ import annotations
-
-import sys
-import types
 
 import pandas as pd
 import pytest
 
-if "openai" not in sys.modules:                       # 로컬 개발 환경 — 폴백 경로만 검증
-    _stub = types.ModuleType("openai")
-    _stub.OpenAI = object
-    sys.modules["openai"] = _stub
-
-from src.pipeline.connectors import shipping_connector as sc  # noqa: E402
+from src.pipeline.connectors import shipping_connector as sc
 
 
 def test_te_xlsx_fallback_reconstructs_recent_bdi() -> None:

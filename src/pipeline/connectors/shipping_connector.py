@@ -1,14 +1,14 @@
 """
 해운 지수 커넥터 — WBS 1.1.3
-수집 대상: BCAA (Baltic Chemical and Agricultural Oil Assessments) — 식물성 유지 탱커 전용
-방법: Perplexity Pro 실시간 검색 (Baltic Exchange/ICE 직접 API = 유료 기업 구독)
+수집 대상: BDI (Trading Economics REST → stooq → 저장소 TE xlsx 사본 3단 폴백, A-263)
+2026-12-11 Perplexity 제거: BCAA 프록시 삭제 — 무료 대안 없음(Baltic Exchange/ICE 기업 구독 전용, DATA GAP)
 
 제외 근거:
   - BDI (Baltic Dry Index): 건화물 지수 — 대두유(액체 벌크)와 무관
   - SCFI/FBX/WCI/HRCI: 컨테이너 운임 지수 — 대두유는 탱커 선박 수송
   - BCAA: 2025년 2월 Baltic Exchange 출시, 식물성 유지 탱커 전용 (CPO·SBO·팜올레인 경로 포함)
     → 직접 API: Baltic Exchange/ICE 기업 구독 필요 (MEMORY A-013)
-    → 현행: Perplexity 프록시로 최신값 수집
+    → 현행: 미수집(2026-12-11 Perplexity 프록시 제거)
 
 실행 환경: 로컬 Docker(n8n → runner 컨테이너) 또는 GitHub Actions
 """
@@ -16,138 +16,19 @@
 from __future__ import annotations
 
 import os
-import re
 from datetime import date
 
 import httpx
 import pandas as pd
-from openai import OpenAI
 
 # as-of 헬퍼 로드 — 스크립트 직접 실행 시 저장소 루트를 경로에 추가
 import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof, drop_future_observations  # noqa: E402
-from src.pipeline.run_status import record, report_sources, track  # noqa: E402
+from src.pipeline.run_status import report_sources, track  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
-PERPLEXITY_MODEL = "sonar-pro"  # MEMORY L-006/L-007: 상수 사용, 하드코딩 금지
-
-
-def _perplexity_client() -> OpenAI:
-    api_key = os.environ.get("PERPLEXITY_API_KEY")
-    if not api_key:
-        raise EnvironmentError("[오류] PERPLEXITY_API_KEY 환경변수가 설정되지 않았습니다.")
-    return OpenAI(api_key=api_key, base_url="https://api.perplexity.ai")
-
-
-def fetch_bcaa() -> pd.DataFrame:
-    """Perplexity 실시간 검색으로 BCAA 최신 값 수집.
-
-    BCAA(Baltic Chemical and Agricultural Oil Assessments): 2025년 2월 출시.
-    식물성 유지(대두유·팜유·팜올레인) 탱커 운임 전용 지수.
-    직접 API는 Baltic Exchange/ICE 기업 구독 필요 — Perplexity 프록시로 대체.
-    """
-    client = _perplexity_client()
-    prompt = (
-        "Provide the latest BCAA (Baltic Chemical and Agricultural Oil Assessments) index value. "
-        "BCAA is the Baltic Exchange's vegetable oil tanker freight assessment launched February 2025. "
-        "If BCAA is unavailable, provide the latest Baltic Clean Tanker Index (BCTI) as a proxy. "
-        "Format: BCAA: [value] ([date]) or BCTI: [value] ([date]). "
-        "Use exact numeric values only."
-    )
-    r = client.chat.completions.create(
-        model=PERPLEXITY_MODEL,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    text = r.choices[0].message.content
-
-    # A-140(c): Perplexity가 "BCAA is unavailable / not included / no quote" 류로 회신하면
-    #           숫자 오추출(연도 등) 위험 — 미공표로 판정하고 우아하게 결측 처리.
-    unavailable_patterns = (
-        "unavailable", "not available", "not include", "no quote",
-        "no publicly available", "cannot find", "could not find", "does not provide",
-    )
-    lowered = text.lower()
-    if any(p in lowered for p in unavailable_patterns):
-        print("[정보] BCAA 미공표 회신 — 결측 처리 (Perplexity가 지수 미보유 응답)")
-        return pd.DataFrame()
-
-    rows = []
-    today = date.today().isoformat()
-
-    # D-027(파생 발견): 구 코드는 price_date를 **수집일**로 고정했다. available_at 관점에서는
-    # 옳지만(오늘 알게 된 것은 사실이다) event_time이 부정확해진다 — 응답이 며칠 전 평가치를
-    # 담고 있어도 오늘 관측된 것처럼 기록된다. 응답에서 평가일을 찾아 event_time을 교정한다.
-    # 누수 위험은 없다(available_at은 여전히 수집일 = 늦은 쪽).
-    _dm = re.search(r"(20\d{2})[-/.\s]+(\d{1,2})[-/.\s]+(\d{1,2})", text)
-    assessed = today
-    if _dm:
-        try:
-            _y, _mo, _d = (int(g) for g in _dm.groups())
-            _cand = date(_y, _mo, _d)
-            # 미래이거나 30일 이상 과거면 오탐으로 보고 수집일 유지
-            if 0 <= (date.today() - _cand).days <= 30:
-                assessed = _cand.isoformat()
-        except ValueError:
-            pass
-    if assessed != today:
-        print(f"[정보] BCAA 평가일 추출: {assessed} (수집일 {today})")
-
-    # BCAA: 다양한 응답 형식 대응 ("BCAA: 1234", "BCAA index is 1,234", "BCAA stood at 1234.5")
-    bcaa_match = re.search(
-        r"BCAA[^0-9\n]{0,40}?(\d[\d,\.]*)",
-        text, re.IGNORECASE
-    )
-    if bcaa_match:
-        rows.append({
-            "price_date":     assessed,
-            "source_name":    "Perplexity/BalticExchange",
-            "indicator_code": "BCAA",
-            "value":          float(bcaa_match.group(1).replace(",", "")),
-            "unit":           "USD/MT",
-            "note":           "[PERPLEXITY-PROXY: BCAA — 식물성유지 탱커 지수 (2025-02 출시)]",
-        })
-
-    # BCTI: 다양한 응답 형식 대응
-    bcti_match = re.search(
-        r"BCTI[^0-9\n]{0,40}?(\d[\d,\.]*)",
-        text, re.IGNORECASE
-    )
-    if bcti_match:
-        rows.append({
-            "price_date":     today,
-            "source_name":    "Perplexity/BalticExchange",
-            "indicator_code": "BCTI",
-            "value":          float(bcti_match.group(1).replace(",", "")),
-            "unit":           "points",
-            "note":           "[PERPLEXITY-PROXY: BCTI — BCAA 직접 조회 불가 시 대리 지수]",
-        })
-
-    # 마지막 폴백: "Baltic" + 숫자가 포함된 경우 BCTI 추정값으로 사용
-    if not rows:
-        baltic_match = re.search(
-            r"(?:Baltic[^\n]{0,60}?)(\d{3,5}(?:\.\d+)?)",
-            text, re.IGNORECASE
-        )
-        if baltic_match:
-            rows.append({
-                "price_date":     today,
-                "source_name":    "Perplexity/BalticExchange",
-                "indicator_code": "BCTI_PROXY",
-                "value":          float(baltic_match.group(1).replace(",", "")),
-                "unit":           "points",
-                "note":           "[PERPLEXITY-PROXY: Baltic 키워드 근처 추출값 — 해석 주의]",
-            })
-
-    if not rows:
-        print(f"[경고] BCAA/BCTI 파싱 실패. 원문: {text[:300]}")
-
-    df = pd.DataFrame(rows)
-    if not df.empty:
-        df["price_date"]  = pd.to_datetime(df["price_date"])
-        df["ingested_at"] = pd.Timestamp.utcnow()
-    return df
 
 
 # A-150: 재등록 키(3개월 구독)인데 BDI/BALTDRYIDX/bdi 전부 '빈 응답'(200 + 빈 배열)
@@ -340,7 +221,7 @@ def fetch_bdi_te_xlsx(recent_days: int = TE_XLSX_RECENT_DAYS) -> pd.DataFrame:
     """3순위 폴백(A-263) — 저장소 커밋 TE xlsx(BDI 시트)에서 최근 N일을 재구성한다.
 
     왜 필요한가: TE historical 409(플랜 미포함, A-140)·stooq 404(심볼 소멸)가 겹치는 날은
-    파케이에 Perplexity BCAA 1행만 남아 품질 게이트 `MIN_ROWS`에 걸렸다(런 #97). BDI 일별
+    파케이에 BCAA 프록시 1행만 남아 품질 게이트 `MIN_ROWS`에 걸렸다(런 #97 — 프록시는 2026-12-11 제거). BDI 일별
     계열은 `te_xlsx_update.yml` 스냅샷이 평일마다 xlsx에 append하므로(DQ-21 확정 경로) 저장소
     사본이 곧 최신 정본이다 — 이 사본을 읽으면 BDI 일별 계열이 비는 날이 없다.
     파서는 scripts/ingest_te_xlsx.parse_te_file 재사용(연도 시트·정렬 교정 포함).
@@ -385,21 +266,6 @@ def run() -> None:
     today = date.today().strftime("%Y%m%d")
     frames = []
 
-    # BACKFILL_MODE=true: Perplexity BCAA(오늘만 반환) 건너뜀 — 역사 데이터는 TE/stooq BDI만 사용
-    backfill_mode = os.environ.get("BACKFILL_MODE", "").lower() == "true"
-
-    if backfill_mode:
-        print("[정보] BACKFILL_MODE 활성화 — Perplexity BCAA 수집 건너뜀 (BDI 역사 데이터만 수집)")
-    else:
-        # BCAA: 식물성유지 탱커 운임 (Perplexity 프록시 — TE 미제공)
-        try:
-            bcaa = track("Perplexity BCAA", fetch_bcaa())
-            if not bcaa.empty:
-                frames.append(bcaa)
-        except EnvironmentError:
-            print("[경고] PERPLEXITY_API_KEY 미등록 — BCAA 수집 건너뜀")
-            record("Perplexity BCAA", error="PERPLEXITY_API_KEY 미등록")
-
     # BDI: 구조적 단절 모니터링 (Trading Economics REST API → stooq → TE xlsx 사본 3단 폴백, A-263)
     hist_start = f"{os.environ.get('HISTORICAL_START_YEAR', '2017')}-01-01"
     bdi = track("TE BDI", fetch_bdi_te(start_date=hist_start), optional=True)
@@ -420,7 +286,7 @@ def run() -> None:
     if not frames:
         # A-140(d): 전 소스 실패여도 exit 0 — BDI 히스토리는 수동 TE xlsx로 이미 확보(A-061).
         #           빈 parquet은 쓰지 않음(기존 동작 유지). 잡 실패로 파이프라인 차단 금지.
-        print("[경고] 해운 실시간 수집 전 소스 실패 (TE 409/stooq 404/BCAA 미공표). "
+        print("[경고] 해운 실시간 수집 전 소스 실패 (TE 409/stooq 404/TE xlsx 사본 없음). "
               "BDI 히스토리는 수동 TE xlsx로 확보 상태(A-061) — 이번 실패는 실시간 갱신분만 영향.")
         return
 

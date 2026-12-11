@@ -40,6 +40,18 @@ services:
       TZ: Asia/Seoul
       NEXUS_ROLE: verifier
       CODEX_WORK: /work
+      # 단계별 Codex 모델 고정(승인자 지시 2026-12-10, 역할 중복 의견 7 — 벤치마크 기준 선정:
+      # docs/operations/model_selection_procedure_2026_12_11.md). docker/.env에 같은 이름이 있으면 그 값이 우선
+      CODEX_MODEL_DATA: ${CODEX_MODEL_DATA:-gpt-6.2-sol}
+      CODEX_MODEL_SEMANTIC: ${CODEX_MODEL_SEMANTIC:-gpt-6.2-sol}
+      CODEX_MODEL_INVESTIGATE: ${CODEX_MODEL_INVESTIGATE:-gpt-6.2-sol}
+      CODEX_MODEL_SUMMARIZE: ${CODEX_MODEL_SUMMARIZE:-gpt-6.2-sol}
+      CODEX_MODEL_MARKET: ${CODEX_MODEL_MARKET:-gpt-6.2-sol}
+      CODEX_EFFORT_DATA: ${CODEX_EFFORT_DATA:-high}
+      CODEX_EFFORT_SEMANTIC: ${CODEX_EFFORT_SEMANTIC:-high}
+      CODEX_EFFORT_INVESTIGATE: ${CODEX_EFFORT_INVESTIGATE:-high}
+      CODEX_EFFORT_SUMMARIZE: ${CODEX_EFFORT_SUMMARIZE:-high}
+      CODEX_EFFORT_MARKET: ${CODEX_EFFORT_MARKET:-high}
       JOB_LOG_DIR: /work/logs
       VERIFIER_TOKEN: ${VERIFIER_TOKEN:-}
       HTTPS_PROXY: http://codex-proxy:3128

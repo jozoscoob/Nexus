@@ -13,9 +13,9 @@
 | 에이전트 | 역할 | 모델 | 담당 WBS | 스킬 파일 |
 |---|---|---|---|---|
 | **C-01** | Senior PM | Claude Sonnet 5.5 · high | 전체 오케스트레이션 | `common/01_senior_pm.md` |
-| **C-02** | 시장 조사 전문가 | GPT-6 Luna (gpt-6-luna) · high | 1.4.1 (시장 인텔리전스) | `common/02_market_research.md` |
+| **C-02** | 시장 조사 → P1-05로 통합(2026-12-11) | Claude Sonnet 5.5 · high | 1.4.1 (시장 인텔리전스) | `.claude/agents/p105-news-sentiment.md` §0 |
 | **C-04** | 데이터·ML 인프라 엔지니어 | GPT-6 Luna (gpt-6-luna) · high | 1.1.x, 1.2.x | `.claude/agents/c04-document-intelligence.md` |
-| **C-07** | 문서화·지식 관리자 | Claude Sonnet 5.5 · medium | 1.1.9, 1.2.6, 1.3.5, 1.4.7 | `common/07_documentation_agent.md` |
+| **C-07** | 문서화·시각화 | Claude Sonnet 5.5 · medium | 1.1.9, 1.2.6, 1.3.5, 1.4.7 | `common/07_documentation_visualization.md` |
 | **C-08** | 데이터 품질 검증자 | Claude Opus 5.5 · medium | 1.1.8, 1.2.5 | `common/08_data_validator.md` |
 | **C-06** | EDA 에이전트 | Claude Opus 5.5 · medium | 1.3.1~1.3.4 | `common/06_eda_agent.md` |
 | **C-03** | 데이터 사이언티스트 | Claude Opus 5.5 · high | 1.5.1~1.5.4, 1.4.6 | `common/03_data_scientist.md` |
@@ -48,7 +48,7 @@ Claude Code & GitHub
 
 | 시크릿 명 | 용도 | 상태 |
 |---|---|---|
-| `PERPLEXITY_API_KEY` | 실시간 시장 조사 (C-02, P1-01, P1-02) | ✅ 등록 완료 |
+| ~~`PERPLEXITY_API_KEY`~~ | 2026-12-11 Perplexity 제거 — 실시간 조사는 OpenAI 라우팅·RSS 다이제스트 | 폐지 |
 | `GEMINI_API_KEY` | 대용량 문서 분석 | ✅ 등록 완료 |
 | `OPENAI_API_KEY` | 구조화 추출 | ✅ 등록 완료 |
 | `FRED_API_KEY` | Fed 금리, CPI 시계열 (1.1.2) | ✅ 등록 완료 |
@@ -81,10 +81,10 @@ Claude Code & GitHub
 | 1.3.3 | 내부 S&OP EDA | C-06 | VS Code Web | ⬜ |
 | 1.3.4 | 구매·물류 EDA | C-06 | VS Code Web | ⬜ |
 | 1.3.5 | 통합 EDA 보고서 | C-07 | Claude Code | ⬜ |
-| 1.4.1 | 글로벌 시장 인텔리전스 브리프 | C-02+P1-01 | Claude Code+Perplexity | ⬜ |
-| 1.4.2 | 지정학·무역 리스크 분석 | P1-02 | Claude Code+Perplexity | ⬜ |
-| 1.4.3 | 기후·작황 리스크 분석 | P1-03 | Claude Code+Perplexity | ⬜ |
-| 1.4.4 | 공급망·물류 리스크 분석 | P1-04 | Claude Code+Perplexity | ⬜ |
+| 1.4.1 | 글로벌 시장 인텔리전스 브리프 | P1-05+P1-01 | Claude Code+RSS 다이제스트 | ⬜ |
+| 1.4.2 | 지정학·무역 리스크 분석 | P1-02 | Claude Code+RSS 다이제스트 | ⬜ |
+| 1.4.3 | 기후·작황 리스크 분석 | P1-03 | Claude Code+RSS 다이제스트 | ⬜ |
+| 1.4.4 | 공급망·물류 리스크 분석 | P1-04 | Claude Code+RSS 다이제스트 | ⬜ |
 | 1.4.5 | 상위 20 변수 식별 및 순위 결정 | P1-01 | Claude Code | ⬜ |
 | 1.4.6 | 변수 데이터 가용성·예측력 점수화 | C-03 | Claude Code | ⬜ |
 | 1.4.7 | 최종 변수 풀 문서화 | C-07 | Claude Code | ⬜ |
@@ -93,7 +93,7 @@ Claude Code & GitHub
 | 1.5.3 | 기준선 성능 지표 산출 | C-03 | VS Code Web | ⬜ |
 | 1.5.4 | 기준선 코드 품질 리뷰 | C-05 | Claude Code | ⬜ |
 | **1.6.1** | **주간 외부 파이프라인 상태 보고** | C-08+C-07 | Claude Code | ⬜ |
-| **1.6.2** | **월간 시장 인텔리전스 브리프** | P1-01+C-02 | Claude Code+Perplexity | ⬜ |
+| **1.6.2** | **월간 시장 인텔리전스 브리프** | P1-01+P1-05 | Claude Code+RSS 다이제스트 | ⬜ |
 | **1.6.3** | **월간 Phase 1 진행 보고 (PM 보고서)** | C-01 | Claude Code | ⬜ |
 | **1.6.4** | **분기별 변수 풀 및 기준선 검토** | P1-01+C-03 | Claude Code | ⬜ |
 

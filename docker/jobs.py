@@ -15,7 +15,7 @@ from pathlib import Path
 
 PY = sys.executable
 # 2026-11-19: Actions 정지(09-29~)로 Actions 전용이던 geointel·shipping 수집을 로컬로 이관 +
-#   portwatch(IMF 해협 통과 척수 — AISstream 해협 집계 대체) 신규. Perplexity 키 부재 시 각 커넥터가 건너뜀.
+#   portwatch(IMF 해협 통과 척수 — AISstream 해협 집계 대체) 신규. Perplexity 경로는 2026-12-11 전면 제거.
 CONNECTORS = ["economic", "climate", "gpr", "wasde", "production", "commodity", "customs", "cot",
               "geointel", "shipping", "portwatch", "maritime_alerts", "acled", "agtransport"]
 MANUAL_PARSERS = ["ingest_te_xlsx", "normalize_te_units", "ingest_wasde_xlsx", "ingest_psd_data", "ingest_gats_data",
@@ -106,6 +106,8 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
     "run_report": ([[PY, "scripts/pipeline_run_report.py"],
                     [PY, "-m", "scripts.build_terminal"]], False),   # + 대화형 터미널(reports/terminal/nexus_terminal.html)
     "tests": ([[PY, "-m", "pytest", "-q", "tests"]], True),
+    # 월간 모델 점검(승인자 지시 2026-12-10 의견 7) — 주간 정비에 붙어 돌고 이번 달 보고가 있으면 건너뜀. 자동 교체 없음
+    "model_check": ([[PY, "scripts/model_benchmark_check.py"]], False),
 }
 # 검증 컨테이너 역할(SPEC §3.8): Codex 검증 2개 작업만 노출하고, 자기 API 토큰을 하위 프로세스에 넘기지 않는다
 ROLE = os.environ.get("NEXUS_ROLE", "runner")

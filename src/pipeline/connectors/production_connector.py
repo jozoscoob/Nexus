@@ -5,7 +5,7 @@
   - 국가별 대두 생산 시계열: FAOSTAT (공개) — AgML-CY-Bench 데이터소스
   - 아르헨티나 지역 농업통계: datos.gob.ar / INDEC (공개)
   - 원산지 농업기상 (6개 지역): NASA POWER API (공개, 키 불필요) — 기온·강수·습도
-  - 원산지·지역 생산 컨텍스트: Perplexity Pro (실시간 작황 등급·생산량 가이던스)
+  (2026-12-11 Perplexity 산지 컨텍스트 제거 — 산지 기상은 NASA POWER·Open-Meteo가 담당)
 범위 제외: USDA FAS PSD 글로벌 수급 → wasde_connector.py 담당 (중복 방지)
 실행 환경: 로컬 Docker(n8n → runner 컨테이너) 또는 GitHub Actions
 참고: github.com/kdmayer/nasa-power-api, github.com/datosgobar, github.com/WUR-AI/AgML-CY-Bench
@@ -15,13 +15,11 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import time
 from datetime import date, timedelta
 
 import httpx
 import pandas as pd
-from openai import OpenAI
 
 # as-of 헬퍼 로드 — 스크립트 직접 실행 시 저장소 루트를 경로에 추가
 import sys as _sys
@@ -32,7 +30,6 @@ from src.pipeline.run_status import report_sources, track  # noqa: E402
 from src.pipeline.http_limits import CircuitOpen, limited_get  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
-PERPLEXITY_MODEL = "sonar-pro"  # MEMORY L-007
 
 # 주요 원산지 좌표 (NASA POWER / 기상 공통)
 # 정본 좌표 표와 정합 — 2026-09-13 (docs/research_desk/_reference/soybean_oil_production_climate.md
@@ -337,63 +334,6 @@ def _power_month(ym: str) -> int | None:
         return None
     month = int(s[4:])
     return month if 1 <= month <= 12 else None
-
-
-def fetch_perplexity_production_regions() -> pd.DataFrame:
-    """Perplexity Pro — 원산지별 생산 컨텍스트 (지역별 작황 등급, 생산량 가이던스)."""
-    api_key = os.environ.get("PERPLEXITY_API_KEY", "")
-    if not api_key:
-        print("[경고] PERPLEXITY_API_KEY 미등록 — 생산지역 컨텍스트 건너뜀")
-        return pd.DataFrame()
-    client = OpenAI(api_key=api_key, base_url="https://api.perplexity.ai")
-    prompt = (
-        "Provide the latest soybean production estimates for major regions: "
-        "U.S. (Iowa, Illinois), Brazil (Mato Grosso, Paraná), Argentina (Córdoba, Santa Fe). "
-        "For each region: crop condition rating (Excellent/Good/Fair/Poor %) and "
-        "latest production estimate in million metric tonnes. "
-        "Format: REGION: [name] | CONDITION: [%Good+Excellent] | PRODUCTION: [MMT] | DATE: [date]"
-    )
-    try:
-        r = client.chat.completions.create(
-            model=PERPLEXITY_MODEL,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        text = r.choices[0].message.content
-        today = date.today().isoformat()
-        rows = []
-        for match in re.finditer(
-            r"REGION:\s*([^|]+)\|[^|]*CONDITION:\s*([0-9]+)[^|]*\|[^|]*PRODUCTION:\s*([0-9.]+)",
-            text, re.IGNORECASE
-        ):
-            region, condition, production = match.groups()
-            rows.append({
-                "price_date":     today,
-                "source_name":    "Perplexity/USDA_NASS_proxy",
-                "indicator_code": f"CROP_CONDITION_{region.strip().replace(' ', '_')}",
-                "region":         region.strip(),
-                "country":        region.strip()[:2],
-                "value":          float(condition),
-                "unit":           "% Good+Excellent",
-            })
-            rows.append({
-                "price_date":     today,
-                "source_name":    "Perplexity/USDA_NASS_proxy",
-                "indicator_code": f"PROD_ESTIMATE_{region.strip().replace(' ', '_')}",
-                "region":         region.strip(),
-                "country":        region.strip()[:2],
-                "value":          float(production),
-                "unit":           "MMT",
-            })
-        if not rows:
-            print(f"[경고] Perplexity 생산지역 파싱 실패. 원문: {text[:200]}")
-            return pd.DataFrame()
-        df = pd.DataFrame(rows)
-        df["price_date"] = pd.to_datetime(df["price_date"])
-        df["ingested_at"] = pd.Timestamp.utcnow()
-        return df
-    except Exception as e:
-        print(f"[경고] Perplexity 생산지역 수집 실패: {e}")
-        return pd.DataFrame()
 
 
 # A-148: ESR 403 대응 — 같은 실행에서 WASDE/PSD는 "X-Api-Key 헤더"로 성공했으나 ESR은 403.
@@ -747,7 +687,6 @@ def run() -> None:
         track("FAOSTAT", fetch_faostat_soybeans()),  # year_start=2020
         track("INDEC", fetch_argentina_indec()),
         track("NASA POWER", fetch_nasa_power_agromet()),  # start_date=2020-01-01
-        track("Perplexity 산지", fetch_perplexity_production_regions()),
         track("FAS ESR 대두유", fetch_fas_esr_soybean_oil()),
         track("FAS ESR 세계", fetch_fas_esr_world()),  # MY2010~ 세계 합계·중국(승인자 2026-12-03)
     ]

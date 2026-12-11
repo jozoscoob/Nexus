@@ -1,7 +1,7 @@
 ---
 id: C-04
 name: Document Intelligence & ML Infrastructure Engineer
-model: gpt-6-luna   # 승인자 지시 2026-12-09 — OpenAI 모델: Claude Code가 아니라 Codex CLI(-m)로 실행
+model: gpt-6.2-sol   # 2026-12-11 luna→sol(Terminal-Bench 15.2% vs 61.5% — model_selection_procedure_2026_12_11.md). Codex CLI(-m)로 실행
 effort: high
 provider: openai
 llm_route: STRUCTURED_EXTRACT

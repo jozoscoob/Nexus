@@ -19,7 +19,7 @@ on:
   # schedule:
     # A-263(2026-09-14): 실측 발화 22:08~22:56 UTC(KST 07:08~07:56 — 개장 07:00 후) — GitHub이
     #   정각·30분 슬롯을 혼잡 지연시킨다(INFERENCE). 혼잡 회피 분(19:17 UTC = KST 04:17)으로 이동해
-    #   2시간 지연을 감안해도 브리프가 개장 전 착지하게 한다. 호출 횟수(Perplexity 등) 불변.
+    #   2시간 지연을 감안해도 브리프가 개장 전 착지하게 한다. 호출 횟수 불변.
     #   구: "30 20 * * 0-4" (KST 05:30 설계) — 다음 런 실발화 시각으로 판정.
     # - cron: "17 19 * * 0-4"
     # A-223 임시 주말 cron(토·일)은 8/31 게이트 통과(V-004)로 목적 달성 → A-246에서 제거.
@@ -68,13 +68,12 @@ jobs:
           path: data/raw/economic_indicators_*.parquet
           retention-days: 7
 
-  # ── WBS 1.1.3: 해운 지수 (BCAA) ──────────────────────────────────────────
-  # 대상 지수: BCAA (Baltic Chemical and Agricultural Oil Assessments) — 식물성유지 탱커 전용
-  # 제외 사유: BDI(건화물), SCFI/FBX/WCI/HRCI(컨테이너) — 대두유 액체벌크 선박과 무관 (MEMORY A-013)
-  # 직접 API: Baltic Exchange/ICE 기업 구독 필요 → 현행 Perplexity 프록시 유지
+  # ── WBS 1.1.3: 해운 지수 (BDI) ───────────────────────────────────────────
+  # 대상 지수: BDI (TE REST → stooq → 저장소 TE xlsx 사본 3단 폴백, A-263)
+  # BCAA(식물성유지 탱커): Baltic Exchange/ICE 기업 구독 필요 — 2026-12-11 Perplexity 프록시 제거로 미수집(DATA GAP)
   # 유료 전환 시: Trading Economics SDK ($65-200/mo, BDI+CPO 포함) 검토 가능 (MEMORY A-012)
   shipping-indices:
-    name: "1.1.3 | Shipping Indices (BCAA via Perplexity — 식물성유지 탱커)"
+    name: "1.1.3 | Shipping Indices (BDI — TE REST · stooq · TE xlsx 사본)"
     runs-on: ubuntu-latest
     if: ${{ github.event.inputs.connector == 'all' || github.event.inputs.connector == 'shipping' || github.event_name == 'schedule' }}
     steps:
@@ -94,12 +93,11 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         # A-132: httpx 누락으로 shipping 잡이 import 단계에서 즉사했다.
-        #   shipping_connector는 TE REST(httpx 직접 호출)·stooq 폴백·Perplexity 프록시
-        #   모두 httpx를 쓴다. tradingeconomics SDK는 A-034에서 제거됐으므로 정리.
-        run: pip install httpx openai pandas pyarrow openpyxl   # openpyxl: TE xlsx 3순위 폴백 읽기(A-271)
+        #   shipping_connector는 TE REST(httpx 직접 호출)·stooq 폴백 모두 httpx를 쓴다.
+        #   tradingeconomics SDK는 A-034에서 제거됐으므로 정리. openai는 Perplexity 제거(2026-12-11)로 불필요.
+        run: pip install httpx pandas pyarrow openpyxl   # openpyxl: TE xlsx 3순위 폴백 읽기(A-271)
       - name: Run shipping connector
         env:
-          PERPLEXITY_API_KEY:          ${{ secrets.PERPLEXITY_API_KEY }}
           TRADING_ECONOMICS_API_KEY:   ${{ secrets.TRADING_ECONOMICS_API_KEY }}
         run: python src/pipeline/connectors/shipping_connector.py
       - name: Upload raw output
@@ -232,8 +230,8 @@ jobs:
           if-no-files-found: warn
 
   # ── WBS 1.1.6: 지정학 리스크 지수 + AIS 해협 탱커 모니터링 ──────────────────
-  # GPR: Caldara & Iacoviello 공개 xlsx (openpyxl 필수) + Perplexity 실시간
-  # AIS: AISstream.io 탱커 추적 (무료 tier) → Perplexity 폴백
+  # GPR: Caldara & Iacoviello 공개 xlsx (openpyxl 필수) — 월별 GPR + 일별 GPR_DAILY
+  # AIS: AISstream.io 탱커 추적 (무료 tier) — 2026-12-11 Perplexity 실시간·폴백 제거
   geopolitical-risk:
     name: "1.1.6 | GPR + AIS Strait Tanker Monitor (Hormuz·Malacca·Panama)"
     runs-on: ubuntu-latest
@@ -255,15 +253,12 @@ jobs:
       - name: Install dependencies
         # openpyxl 필수: pd.read_excel()로 Caldara & Iacoviello GPR xlsx 파싱 (MEMORY A-030)
         # xlrd 필수: GPR 원본이 .xls(구형 포맷) — pd.read_excel 엔진이 xlrd를 요구 (MEMORY A-147)
-        run: pip install httpx openai pandas pyarrow openpyxl xlrd
+        run: pip install httpx pandas pyarrow openpyxl xlrd
       - name: Run GPR connector
-        env:
-          PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
         run: python src/pipeline/connectors/gpr_connector.py
       - name: Run AIS strait tanker connector
         env:
           AISSTREAM_API_KEY:  ${{ secrets.AISSTREAM_API_KEY }}
-          PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
         run: python src/pipeline/connectors/ais_connector.py
       - name: Upload raw output
         uses: actions/upload-artifact@v4
@@ -278,7 +273,7 @@ jobs:
   # 주의: USDA_FGIS_API_KEY는 이 커넥터와 무관 (FGIS = 원곡 검사, 가공유 미취급, REST API 없음)
   # 대두유 수출 통계: USDA FAS ESR API (apps.fas.usda.gov/OpenData/api/esr) — 인증 불필요
   production-data:
-    name: "1.1.7 | Production & Agromet (USDA NASS · FAOSTAT · FAS ESR · NASA POWER · Perplexity)"
+    name: "1.1.7 | Production & Agromet (USDA NASS · FAOSTAT · FAS ESR · NASA POWER)"
     runs-on: ubuntu-latest
     if: ${{ github.event.inputs.connector == 'all' || github.event.inputs.connector == 'production' || github.event_name == 'schedule' }}
     steps:
@@ -295,7 +290,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install dependencies
-        run: pip install httpx openai pandas pyarrow
+        run: pip install httpx pandas pyarrow
       - name: Run production connector
         env:
           # NASS QuickStats — 구 키 이름 유지, USDA_API_KEY로 통합 예정
@@ -304,7 +299,6 @@ jobs:
           USDA_FAS_API_KEY:     ${{ secrets.USDA_FAS_API_KEY }}
           USDA_FAS_PSD_API_KEY: ${{ secrets.USDA_FAS_PSD_API_KEY }}
           USDA_API_KEY:                 ${{ secrets.USDA_API_KEY }}
-          PERPLEXITY_API_KEY:           ${{ secrets.PERPLEXITY_API_KEY }}
         run: python src/pipeline/connectors/production_connector.py
       - name: Upload raw output
         uses: actions/upload-artifact@v4
@@ -411,10 +405,10 @@ jobs:
 
   # ── WBS 1.4.1: GPR × SBO 상관관계 분석 (일별 갱신) ────────────────────────────
   # ── 일별 비정형 신호 다이제스트 (A-163 · 조정자 지시 8/14) ────────────────────
-  # Perplexity 실시간 프록시(지정학·정책뉴스·해협·운임·기상특보)를 매일 요약.
+  # 실시간 신호(지정학·해협·운임·기상특보)와 RSS 전문 매체를 매일 요약(2026-12-11 Perplexity 프록시 제거).
   # 산출: Step Summary(즉시 열람) + 아티팩트 md (커밋하지 않음 — E4 원칙)
   daily-unstructured-digest:
-    name: "일별 비정형 다이제스트 (Perplexity 수집분 요약)"
+    name: "일별 비정형 다이제스트 (실시간 신호·RSS 전문 매체 요약)"
     runs-on: ubuntu-latest
     needs: [geopolitical-risk, geointel, shipping-indices, climate-enso]
     if: always() && (github.event_name == 'schedule' || github.event.inputs.connector == 'all')

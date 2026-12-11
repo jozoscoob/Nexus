@@ -92,43 +92,12 @@ def _fetch_anthropic() -> list[str]:
         return []
 
 
-def _fetch_perplexity() -> list[str]:
-    """Perplexity: /models 엔드포인트 미구현 (공식 문서 확인, 2025-05).
-    API 키 유효성을 최소 ping으로 검증 후 공식 문서 기준 모델 목록 반환.
-    """
-    import httpx as _httpx
-    key = _key("PERPLEXITY_API_KEY")
-    if not key:
-        print("[경고] PERPLEXITY_API_KEY 미등록 — Perplexity 모델 목록 수동 확인 필요", file=sys.stderr)
-        return []
-    # Perplexity는 /v1/models 엔드포인트가 없음. ping으로 키 유효성만 확인 후 문서 목록 반환.
-    DOCUMENTED_MODELS = [
-        "sonar", "sonar-pro", "sonar-reasoning", "sonar-reasoning-pro",
-        "sonar-deep-research", "r1-1776",
-    ]
-    try:
-        r = _httpx.post(
-            "https://api.perplexity.ai/chat/completions",
-            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-            json={"model": "sonar", "messages": [{"role": "user", "content": "1"}], "max_tokens": 1},
-            timeout=20,
-        )
-        if r.status_code in (200, 400, 422):
-            # 200: 정상 응답, 400/422: 키는 유효하나 요청 파라미터 문제 — 키 확인 완료
-            return sorted(DOCUMENTED_MODELS)
-        r.raise_for_status()
-        return sorted(DOCUMENTED_MODELS)
-    except Exception as e:
-        print(f"[경고] Perplexity API 키 검증 실패 — 수동 확인 필요: {e}", file=sys.stderr)
-        return []
-
-
 FETCHERS: dict[str, Any] = {
     "openai":     _fetch_openai,
     # "gemini" 제거 (C-012/C-013 — 조정자 지시로 Gemini 전면 배제, 2026-08-12).
     # _fetch_gemini 함수는 재도입 대비 보존하되 모니터 대상에서 제외.
     "anthropic":  _fetch_anthropic,
-    "perplexity": _fetch_perplexity,
+    # "perplexity" 제거 (2026-12-11 — Perplexity 전면 제거, 서버 키 미등록).
 }
 
 
@@ -181,7 +150,7 @@ def _build_diff_report(
         "",
         "| 역할 | 선택 기준 |",
         "|---|---|",
-        "| `REAL_TIME_RESEARCH` | 최신 웹 검색 포함 모델 (Perplexity sonar 계열) |",
+        "| `REAL_TIME_RESEARCH` | 최신 시장 질의용 모델 (2026-12-11 Perplexity 제거 후 OpenAI 라인) |",
         "| `LARGE_DOCUMENT` | 컨텍스트 윈도우 최대 모델 (C-012 이후 OpenAI 라인) |",
         "| `STRUCTURED_EXTRACT` | JSON 출력 신뢰도 최고 모델 (GPT-4o 계열) |",
         "| `CLAUDE_NATIVE` | 코드·추론 최강 모델 (Claude Opus/Sonnet 최신) |",

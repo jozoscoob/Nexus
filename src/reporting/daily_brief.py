@@ -131,6 +131,7 @@ _RSS_ORG_KO: dict[str, str] = {
     "RSS_AP_COMMODITIES": "AP 통신(상품·선물)", "RSS_AP_WORLD": "AP 통신(국제)",
     "RSS_REUTERS_GEO": "로이터(지정학)", "RSS_AP_GEO": "AP 통신(지정학)",
 }
+# 구 프록시 출처 표시용 — 수집은 2026-12-11 Perplexity 제거로 중단, 아카이브 과거 행 표기에만 쓰임
 _SOURCE_KO: list[tuple[str, str]] = [
     ("PolicyProxy", "정책 뉴스 요약"), ("GeoEventProxy", "지정학 사건 요약"),
     ("BalticExchange", "운임 시황 요약"), ("HormuzProxy", "해협 위협 요약"),
@@ -386,7 +387,7 @@ _RSS_ORG_EN: dict[str, str] = {   # A-269: 승인자 지시 — 부록 소스명
 def _llm_summary(note: str, indicator: str) -> str | None:
     """선택(기본 off): BRIEF_LLM_SUMMARY=1 이면 산문형 프록시 응답만 1줄 한글 요약(gpt-4o-mini·JSON·캐시·비치명).
 
-    CI-004는 Perplexity 스케줄 편입 금지 규정이라 저촉 없음. 비용 발생 항목 — 결정 대기열(DQ-27) 승인 전 기본 off.
+    입력은 아카이브의 과거 프록시 행(2026-12-11 Perplexity 수집 제거)이다. 비용 발생 항목 — 결정 대기열(DQ-27) 승인 전 기본 off.
     """
     if os.environ.get("BRIEF_LLM_SUMMARY", "0") != "1":
         return None
@@ -993,7 +994,7 @@ def _kw_hits(kws: list[str], blob: str) -> int:
 
 
 def _match_body(text: str) -> str:
-    """매칭용 본문 — 접두 태그([PERPLEXITY-PROXY: …바이오디젤 의무])와 URL을 제거(태그 문구 오적중 차단, A-289)."""
+    """매칭용 본문 — 접두 태그(예: 아카이브 과거 행의 [PERPLEXITY-PROXY: …바이오디젤 의무])와 URL을 제거(태그 문구 오적중 차단, A-289)."""
     return _URL_RE.sub(" ", _PREFIX_TAG_RE.sub("", str(text or "")))
 
 

@@ -15,7 +15,7 @@ AIS 선박 추적 커넥터 — WBS 1.1.6 확장 (지정학 리스크 카테고�
 현행 구현 (Phase A):
   - AISstream.io REST API (WebSocket 대신 HTTP 폴링 방식)
   - 환경변수: AISSTREAM_API_KEY (aisstream.io 무료 가입 후 발급)
-  - 폴백: Perplexity 실시간 검색 (API 키 미등록 시)
+  - 폴백 없음: 키 미등록 시 해당 해협 미수집(2026-12-11 Perplexity 폴백 제거)
 
 Phase B 계획:
   - AISstream.io WebSocket 실시간 연결 (hormuzmoni 패턴 참조)
@@ -35,7 +35,6 @@ C-01 × P-02 결정 (2026-05-26):
 from __future__ import annotations
 
 import os
-import re
 from datetime import date
 from typing import Any
 
@@ -70,60 +69,6 @@ STRAITS: dict[str, dict[str, Any]] = {
 
 # AIS 선박 유형 (탱커: type 80-89, 화학/유류 탱커: 80, 82, 83, 84, 85)
 TANKER_TYPE_CODES = {80, 81, 82, 83, 84, 85, 86, 87, 88, 89}
-
-
-def _fetch_strait_via_perplexity(strait_key: str) -> list[dict]:
-    """Perplexity 실시간 검색으로 해협 탱커 통과 상황 수집 (AISstream 미등록 시 폴백)."""
-    api_key = os.environ.get("PERPLEXITY_API_KEY")
-    if not api_key:
-        return []
-
-    try:
-        from openai import OpenAI
-        client = OpenAI(api_key=api_key, base_url="https://api.perplexity.ai")
-        strait = STRAITS[strait_key]
-        prompt = (
-            f"What is the current tanker traffic status at the {strait_key.replace('_', ' ').title()}? "
-            "Provide: (1) number of tankers transiting today or this week, "
-            "(2) any disruptions, blockages, or unusual incidents in past 7 days, "
-            "(3) overall transit risk level: HIGH / MEDIUM / LOW. "
-            "Format: TRANSITS: [number] | DISRUPTION: [yes/no + brief] | RISK: [HIGH/MEDIUM/LOW] | SOURCE: [source]"
-        )
-        r = client.chat.completions.create(
-            model="sonar-pro",
-            messages=[{"role": "user", "content": prompt}],
-        )
-        text = r.choices[0].message.content
-        today = date.today().isoformat()
-        rows = []
-
-        transit_match = re.search(r"TRANSITS:\s*(\d+)", text, re.IGNORECASE)
-        if transit_match:
-            rows.append({
-                "price_date":     today,
-                "source_name":    "Perplexity/AIS",
-                "indicator_code": f"AIS_{strait_key}_TANKER_COUNT",
-                "value":          float(transit_match.group(1)),
-                "unit":           "vessels/day",
-                "note":           f"[PERPLEXITY-PROXY: {strait['name_ko']} 탱커 통과 수]",
-            })
-
-        risk_match = re.search(r"RISK:\s*(HIGH|MEDIUM|LOW)", text, re.IGNORECASE)
-        if risk_match:
-            level_map = {"HIGH": 3.0, "MEDIUM": 2.0, "LOW": 1.0}
-            level = risk_match.group(1).upper()
-            rows.append({
-                "price_date":     today,
-                "source_name":    "Perplexity/AIS",
-                "indicator_code": f"AIS_{strait_key}_RISK",
-                "value":          level_map[level],
-                "unit":           "1=Low/2=Med/3=High",
-                "note":           f"[QUALITATIVE:{level}] {strait['name_ko']} 통과 위험",
-            })
-        return rows
-    except Exception as e:
-        print(f"[경고] Perplexity {strait_key} AIS 폴백 실패: {e}")
-        return []
 
 
 def _fetch_strait_via_aisstream(strait_key: str, api_key: str) -> list[dict]:
@@ -200,7 +145,7 @@ def _fetch_strait_via_aisstream(strait_key: str, api_key: str) -> list[dict]:
         return rows
 
     except ImportError:
-        print("[경고] websocket-client 미설치 — AISstream WebSocket 수집 건너뜀. Perplexity 폴백 사용.")
+        print("[경고] websocket-client 미설치 — AISstream WebSocket 수집 건너뜀.")
         return []
     except Exception as e:
         print(f"[경고] AISstream {strait_key} WebSocket 수집 실패: {e}")
@@ -266,11 +211,10 @@ def run() -> None:
     all_rows: list[dict] = []
 
     for strait_key in STRAITS:
-        if ais_key:
-            rows = _fetch_strait_via_aisstream(strait_key, ais_key)
-        else:
-            print(f"[정보] AISSTREAM_API_KEY 미등록 — {strait_key} Perplexity 폴백")
-            rows = _fetch_strait_via_perplexity(strait_key)
+        if not ais_key:
+            print(f"[정보] AISSTREAM_API_KEY 미등록 — {strait_key} 수집 건너뜀")
+            continue
+        rows = _fetch_strait_via_aisstream(strait_key, ais_key)
         all_rows.extend(rows)
         _time.sleep(0.5)  # 레이트 리밋
 
@@ -279,7 +223,7 @@ def run() -> None:
     all_rows.extend(composite)
 
     if not all_rows:
-        print("[경고] AIS 데이터: 수집된 항목 없음 — AISSTREAM_API_KEY 또는 PERPLEXITY_API_KEY 확인")
+        print("[경고] AIS 데이터: 수집된 항목 없음 — AISSTREAM_API_KEY 확인")
         return
 
     df = pd.DataFrame(all_rows)
