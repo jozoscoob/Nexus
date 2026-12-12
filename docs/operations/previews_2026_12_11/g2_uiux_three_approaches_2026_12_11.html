@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>G2 참고 범위 화면 — UI/UX 구현 3안 (2026-12-11)</title>
+<style>
+body{font-family:'Malgun Gothic','Noto Sans KR','Apple SD Gothic Neo',sans-serif;font-size:13px;color:#212121;margin:20px auto;max-width:1000px;padding:0 16px;line-height:1.55}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin-top:30px;border-bottom:2px solid #37474F;padding-bottom:4px}h3{font-size:14px;margin:18px 0 6px}
+.meta{color:#546E7A;font-size:12px}
+.banner{border:1px solid #B0BEC5;border-left:5px solid #37474F;background:#F5F7F8;border-radius:6px;padding:10px 14px;margin:12px 0}
+.warn{border-left-color:#C62828;background:#FFF5F5}
+table.t{border-collapse:collapse;width:100%;margin:6px 0}.t td,.t th{border-bottom:1px solid #E0E0E0;padding:5px 6px;text-align:left;font-size:12px;vertical-align:top}.t th{background:#FAFAFA}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.card{border:1px solid #E0E0E0;border-radius:6px;padding:8px}
+.h{font-weight:700}.big{font-size:17px;font-weight:700;margin:4px 0}.sub{color:#616161;font-size:11px;margin-top:2px}.chk{font-size:11px;margin-top:4px}
+.bar{position:relative;background:#EEE;height:12px;width:240px}.bar span{display:block;height:12px;background:#64B5F6}.bar i{position:absolute;top:-2px;width:2px;height:16px;background:#C62828}
+.note{color:#616161;font-size:11px}.kpi{display:flex;gap:16px;margin:6px 0;flex-wrap:wrap}.kpi div{border-left:3px solid #64B5F6;padding-left:6px}
+.mock{border:1px dashed #90A4AE;border-radius:8px;padding:10px 12px;background:#FFFFFF}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.box{border:1px solid #E0E0E0;border-radius:6px;padding:8px 10px}
+.box h4{margin:0 0 4px;font-size:12.5px}.box ul{margin:0;padding-left:18px}
+.rec{border:2px solid #2E7D32;border-radius:8px;padding:10px 14px;background:#F4FAF4}
+@media (max-width:760px){.cards{grid-template-columns:1fr 1fr}.grid2{grid-template-columns:1fr}}
+@media print{.mock,.box,.card,table,.rec,.banner{break-inside:avoid-page}h2{break-after:avoid}}
+@page{size:A4;margin:12mm}
+</style></head><body>
+<h1>G2 참고 범위 화면 — UI/UX 구현 3안</h1>
+<div class="meta">작성 2026-12-11 · 데이터 기준일 2026-12-10(CBOT 대두유 근월 정산가 58.32 USc/lb) · 서버 G2 산출(2026-12-11 아침 정기 실행) 기준</div>
+
+<div class="banner"><b>이 문서의 범위</b> — 2026-12-10 요청("UI/UX 구현 3안을 구체 사례와 근거와 함께")을, 바로 앞 요청(학습 점검을 G2 화면과 같은 범위로 채점)에 이어지는 것으로 보고 <b>G2 참고 범위 화면과 그 적중 점검 보기</b>의 UI/UX로 읽었다. 다른 화면을 뜻했다면 같은 틀로 다시 쓴다.
+안마다 ① 시안(실데이터) ② 구체 사례 ③ 근거·장단점을 붙였다. 시안의 숫자는 모두 서버 G2 화면과 같은 산출값이며, 화면 코드는 아직 바꾸지 않았다.</div>
+
+<div class="banner"><b>참고 범위 안내</b> — 여기 나오는 80% 범위는 확률 약속이 아니라 참고 범위다. 같은 방식(중심 = 현재 정산가, 폭 = 최근 변동성 EWMA × √기간 × 정규 분위)으로 과거에 매일 만든 범위를 실제 정산가와 대조한 백테스트를 거쳤고, 2012년 이후 80% 범위의 실측 포함률은
+1일 80.7% · 1주 78.8% · 1개월 78.6% · 3개월 76.5%, 최근 250회는 77.2% · 73.2% · 66.8% · 67.6%다(목표 80%).</div>
+
+<h2>오늘 수치 (세 시안의 바탕)</h2>
+<table class="t"><tr><th>지평</th><th>80% 참고 범위 (USc/lb)</th><th>달러/톤</th><th>직전 범위 채점</th><th>최근 250회 80% 포함률</th><th>위로 이탈</th></tr><tr><td>1일</td><td>57.24 ~ 59.42</td><td>1,262 ~ 1,310</td><td>범위 안</td><td>77.2%</td><td>11.6%</td></tr><tr><td>1주</td><td>55.93 ~ 60.81</td><td>1,233 ~ 1,341</td><td>범위 안</td><td>73.2%</td><td>14.4%</td></tr><tr><td>1개월</td><td>53.64 ~ 63.41</td><td>1,183 ~ 1,398</td><td><b>범위 밖</b></td><td>66.8%</td><td>25.2%</td></tr><tr><td>3개월</td><td>50.45 ~ 67.42</td><td>1,112 ~ 1,486</td><td>범위 안</td><td>67.6%</td><td>30.4%</td></tr></table>
+<div class="banner warn">화면 설계와 별개로 짚을 점: 1개월·3개월 범위는 최근 1년 포함률이 목표 80%보다 13.2%p·12.4%p 낮고, 벗어난 경우가 거의 위쪽이다. 어느 안을 고르든 이 사실이 첫 화면에 보여야 한다.</div>
+
+<h2>안 A — 팬 차트 중심 (한 장 요약)</h2>
+<div class="mock"><b>시안</b> · 최근 60거래일 정산가(09-17~12-10) 오른쪽에 지평별 참고 범위를 부채꼴로 잇는다(가로축은 √기간 비례).
+<svg viewBox="0 0 680 276" width="100%" role="img" aria-label="최근 3개월 정산가와 지평별 참고 범위 팬 차트"><line x1="44" x2="680" y1="236.0" y2="236.0" stroke="#EEEEEE"/><text x="4" y="239.0" font-size="10" fill="#616161">48</text><line x1="44" x2="680" y1="198.7" y2="198.7" stroke="#EEEEEE"/><text x="4" y="201.7" font-size="10" fill="#616161">52</text><line x1="44" x2="680" y1="161.3" y2="161.3" stroke="#EEEEEE"/><text x="4" y="164.3" font-size="10" fill="#616161">56</text><line x1="44" x2="680" y1="124.0" y2="124.0" stroke="#EEEEEE"/><text x="4" y="127.0" font-size="10" fill="#616161">60</text><line x1="44" x2="680" y1="86.7" y2="86.7" stroke="#EEEEEE"/><text x="4" y="89.7" font-size="10" fill="#616161">64</text><line x1="44" x2="680" y1="49.3" y2="49.3" stroke="#EEEEEE"/><text x="4" y="52.3" font-size="10" fill="#616161">68</text><line x1="44" x2="680" y1="12.0" y2="12.0" stroke="#EEEEEE"/><text x="4" y="15.0" font-size="10" fill="#616161">72</text><polygon points="530.0,139.7 549.4,149.8 573.3,162.0 616.6,183.4 680.0,213.1 680.0,54.7 616.6,92.2 573.3,116.4 549.4,129.4" fill="#BBDEFB"/><polygon points="530.0,139.7 549.4,145.0 573.3,151.5 616.6,163.1 680.0,179.6 680.0,96.6 616.6,115.1 573.3,127.5 549.4,134.3" fill="#64B5F6"/><polyline fill="none" stroke="#212121" stroke-width="1.6" points="44.0,43.0 52.2,52.1 60.5,46.3 68.7,55.2 76.9,56.3 85.2,59.3 93.4,56.2 101.7,57.6 109.9,50.7 118.1,50.7 126.4,58.9 134.6,47.4 142.8,40.5 151.1,34.6 159.3,54.7 167.6,52.9 175.8,51.9 184.0,46.5 192.3,52.4 200.5,58.2 208.7,57.3 217.0,57.5 225.2,61.6 233.5,61.2 241.7,68.3 249.9,61.1 258.2,60.3 266.4,58.6 274.6,61.4 282.9,72.1 291.1,71.4 299.4,68.9 307.6,76.6 315.8,74.7 324.1,91.1 332.3,103.1 340.5,102.9 348.8,105.1 357.0,98.1 365.3,87.8 373.5,92.1 381.7,88.8 390.0,103.6 398.2,104.1 406.4,125.1 414.7,123.2 422.9,125.8 431.2,130.0 439.4,141.6 447.6,141.9 455.9,134.6 464.1,138.5 472.3,129.5 480.6,121.8 488.8,126.1 497.1,130.6 505.3,149.0 513.5,143.7 521.8,146.0 530.0,139.7"/><line x1="549.4" x2="549.4" y1="12" y2="236" stroke="#E0E0E0"/><text x="549.4" y="252" font-size="10" text-anchor="middle">1일</text><line x1="573.3" x2="573.3" y1="12" y2="236" stroke="#E0E0E0"/><text x="573.3" y="252" font-size="10" text-anchor="middle">1주</text><line x1="616.6" x2="616.6" y1="12" y2="236" stroke="#E0E0E0"/><text x="616.6" y="252" font-size="10" text-anchor="middle">1개월</text><line x1="680.0" x2="680.0" y1="12" y2="236" stroke="#E0E0E0"/><text x="680.0" y="252" font-size="10" text-anchor="end">3개월</text><text x="44" y="252" font-size="10">09-17</text><text x="500" y="252" font-size="10">12-10</text><circle cx="530.0" cy="139.7" r="3" fill="#212121"/><text x="524.0" y="131.7" font-size="10" text-anchor="end">58.32</text></svg>
+<p class="note">진한 띠 = 가운데 50%(P25~P75) · 옅은 띠 = 80%(P10~P90). 아래 줄은 지평별 직전 범위 채점과 최근 250회 포함률.</p>
+<div class="kpi"><div>1일: ✔ 최근 77.2%</div><div>1주: ✔ 최근 73.2%</div><div>1개월: ✘ 최근 66.8%</div><div>3개월: ✔ 최근 67.6%</div></div></div>
+<div class="grid2" style="margin-top:10px">
+<div class="box"><h4>구체 사례</h4>영란은행 통화정책보고서의 인플레이션 팬 차트(bankofengland.co.uk/monetary-policy-report) — 불확실성을 띠의 폭으로 보여 주는 대표 형식.</div>
+<div class="box"><h4>근거</h4>지금 화면이 같은 데이터(분위 P10~P90)를 이미 갖고 있어 구현 비용이 가장 낮다. 시간이 갈수록 넓어지는 불확실성을 한눈에 전달한다.</div>
+<div class="box"><h4>장점</h4><ul><li>한 장으로 끝남</li><li>메일·Drive 사본(정적 HTML·PDF)에도 그대로 들어감</li><li>기존 템플릿 수정만으로 1~2일</li></ul></div>
+<div class="box"><h4>단점</h4><ul><li>구매 판단에 필요한 달러/톤·원화 도착가는 차트 밖 숫자로 따로 봐야 함</li><li>포함률이 작은 글씨로 밀려 '위쪽 이탈' 경고가 묻히기 쉬움</li></ul></div>
+</div>
+
+<h2>안 B — 구매 의사결정 카드 (지평별 4장)</h2>
+<div class="mock"><b>시안</b> · 카드마다 ① 80% 참고 범위(센트/파운드·달러/톤) ② 중앙값 ③ 원화 도착원가 ④ "그 기간 전에 낸 범위 → 실제" 채점 ⑤ 최근 250회 포함률·위/아래 이탈.
+<div class="cards" style="margin-top:8px"><div class="card"><div class="h">1일 뒤</div><div class="big">57.24 ~ 59.42</div>
+<div class="sub">USc/lb · 80% 참고 범위 · 중앙 58.32</div><div class="sub">$1,262 ~ $1,310 /톤</div>
+<div class="sub">원화 도착원가 135.0만 ~ 139.6만 원/톤<br><span style="font-size:10px">(관세·기타 비용 제외)</span></div>
+<div class="chk" style="color:#2E7D32">✔ 12-09에 낸 범위 56.56~58.74 → 실제 58.32 (범위 안)</div>
+<div class="sub">최근 250회 포함률 77.2% (목표 80%) · 위로 이탈 11.6% · 아래로 11.2%</div></div><div class="card"><div class="h">1주 뒤</div><div class="big">55.93 ~ 60.81</div>
+<div class="sub">USc/lb · 80% 참고 범위 · 중앙 58.32</div><div class="sub">$1,233 ~ $1,341 /톤</div>
+<div class="sub">원화 도착원가 132.2만 ~ 142.6만 원/톤<br><span style="font-size:10px">(관세·기타 비용 제외)</span></div>
+<div class="chk" style="color:#2E7D32">✔ 12-03에 낸 범위 57.46~62.18 → 실제 58.32 (범위 안)</div>
+<div class="sub">최근 250회 포함률 73.2% (목표 80%) · 위로 이탈 14.4% · 아래로 12.4%</div></div><div class="card"><div class="h">1개월 뒤</div><div class="big">53.64 ~ 63.41</div>
+<div class="sub">USc/lb · 80% 참고 범위 · 중앙 58.32</div><div class="sub">$1,183 ~ $1,398 /톤</div>
+<div class="sub">원화 도착원가 127.3만 ~ 148.0만 원/톤<br><span style="font-size:10px">(관세·기타 비용 제외)</span></div>
+<div class="chk" style="color:#C62828">✘ 11-11에 낸 범위 59.00~69.17 → 실제 58.32 (범위 아래)</div>
+<div class="sub">최근 250회 포함률 66.8% (목표 80%) · 위로 이탈 25.2% · 아래로 8.0%</div></div><div class="card"><div class="h">3개월 뒤</div><div class="big">50.45 ~ 67.42</div>
+<div class="sub">USc/lb · 80% 참고 범위 · 중앙 58.32</div><div class="sub">$1,112 ~ $1,486 /톤</div>
+<div class="sub">원화 도착원가 120.6만 ~ 156.4만 원/톤<br><span style="font-size:10px">(관세·기타 비용 제외)</span></div>
+<div class="chk" style="color:#2E7D32">✔ 09-16에 낸 범위 57.82~82.79 → 실제 58.32 (범위 안)</div>
+<div class="sub">최근 250회 포함률 67.6% (목표 80%) · 위로 이탈 30.4% · 아래로 2.0%</div></div></div>
+<p class="note">원화 도착원가 = (선물 + 관세청 실측 도착단가−CBOT 잔차) × 원/달러, 서버 G2의 도착가 층 값. 관세·항만·내륙 운송 등 기타 비용은 빠져 있다. 환율 1,329.74원(2026-12-10).</p></div>
+<div class="grid2" style="margin-top:10px">
+<div class="box"><h4>구체 사례</h4>CME FedWatch(cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html) — 회의(=지평)별 카드로 분포와 전일·전주 대비 변화를 나란히 보여 주는 형식.</div>
+<div class="box"><h4>근거</h4>이 프로젝트의 목적은 조달 물량과 시점 판단이다. 판단 단위가 지평이므로 지평별 카드가 의사결정 흐름에 가장 가깝고, 학습 점검(지평별 채점)과 1:1로 대응한다.</div>
+<div class="box"><h4>장점</h4><ul><li>숫자를 바로 옮겨 쓸 수 있음(달러/톤·원화)</li><li>지평마다 '믿을 만한가'가 같은 카드 안에 있어 오독이 적음</li><li>휴대폰 폭에서 2×2로 접힘</li></ul></div>
+<div class="box"><h4>단점</h4><ul><li>추세 맥락(가격선)이 약함 → 카드 위 작은 스파크라인 필요</li><li>숫자 위주라 비전문가에게는 팬 차트보다 덜 직관적</li><li>3~4일</li></ul></div>
+</div>
+
+<h2>안 C — 적중 검증(보정) 우선</h2>
+<div class="mock"><b>시안</b> · 첫 화면이 '범위가 얼마나 맞았나'. 범위 자체는 둘째 탭.
+<table class="t"><tr><th>지평</th><th>최근 250회 80% 포함률 (빨간 선 = 목표 80%)</th><th>최근</th><th>2012~ 전체</th><th>위로 이탈</th><th>아래로 이탈</th></tr><tr><td>1일</td><td><div class="bar"><span style="width:77.2%"></span><i style="left:80%"></i></div></td><td>77.2%</td><td>80.7%</td><td>11.6%</td><td>11.2%</td></tr><tr><td>1주</td><td><div class="bar"><span style="width:73.2%"></span><i style="left:80%"></i></div></td><td>73.2%</td><td>78.8%</td><td>14.4%</td><td>12.4%</td></tr><tr><td>1개월</td><td><div class="bar"><span style="width:66.8%"></span><i style="left:80%"></i></div></td><td>66.8%</td><td>78.6%</td><td>25.2%</td><td>8.0%</td></tr><tr><td>3개월</td><td><div class="bar"><span style="width:67.6%"></span><i style="left:80%"></i></div></td><td>67.6%</td><td>76.5%</td><td>30.4%</td><td>2.0%</td></tr></table>
+<p class="note">학습 점검과 같은 채점. 실제 화면에는 날짜별 적중·이탈 점 띠(최근 1년)를 더한다 — 이 시안에는 넣지 않았다.</p></div>
+<div class="grid2" style="margin-top:10px">
+<div class="box"><h4>구체 사례</h4>ECMWF 예보 검증 차트(charts.ecmwf.int — 예보 성능 지표를 날짜·리드타임별로 공개), Metaculus 예측 성적표(metaculus.com/questions/track-record — 말한 확률대로 맞았는지를 보정 곡선으로 보여 줌).</div>
+<div class="box"><h4>근거</h4>학습 점검을 'G2 화면과 같은 범위'로 채점하라는 요청의 취지는 화면 숫자를 믿어도 되는지 검증하라는 것이다. 오늘 수치처럼 1개월·3개월이 체계적으로 위로 새는 문제를 가장 먼저 드러낸다.</div>
+<div class="box"><h4>장점</h4><ul><li>모델 개선(폭 보정·드리프트 반영)의 근거가 화면에 쌓임</li><li>학습 등록부와 같은 언어</li></ul></div>
+<div class="box"><h4>단점</h4><ul><li>오늘 사야 하나를 묻는 사용자에게는 한 단계 멂</li><li>단독 화면으로는 실무 효용이 낮음</li><li>2~3일</li></ul></div>
+</div>
+
+<h2>비교와 추천</h2>
+<table class="t"><tr><th>기준</th><th>A 팬 차트</th><th>B 결정 카드</th><th>C 검증 우선</th></tr>
+<tr><td>구매 판단 직결</td><td>중</td><td><b>상</b></td><td>하</td></tr>
+<tr><td>불확실성 직관</td><td><b>상</b></td><td>중</td><td>중</td></tr>
+<tr><td>신뢰도(포함률) 노출</td><td>하</td><td>중</td><td><b>상</b></td></tr>
+<tr><td>구현 기간</td><td>1~2일</td><td>3~4일</td><td>2~3일</td></tr>
+<tr><td>메일·정적 사본 호환</td><td><b>상</b></td><td>상</td><td>중</td></tr></table>
+<div class="rec"><b>추천: B를 첫 화면으로, A의 팬 차트를 카드 위 머리 차트로, C를 둘째 탭으로.</b><br>
+판단 단위(지평)와 학습 점검 단위가 같은 B가 목적에 가장 맞고, A는 추세 맥락을, C는 오늘 드러난 위쪽 이탈 문제를 따로 추적하는 자리를 준다. 결정해 주시면 B 카드부터 G2 화면 템플릿에 구현하고, 같은 수치를 일일 메일(G1 보고)의 한 줄 요약에도 연결한다.</div>
+<p class="note" style="margin-top:16px">출처: 서버 G2 화면 산출값(데이터 기준일 2026-12-10, 2026-12-11 생성) · 백테스트 기간 2012~ walk-forward, 최근 포함률은 최근 250회 기준. 구매·보류 권고가 아니며 결정은 담당자 승인 절차에서 한다.</p>
+</body></html>

@@ -1,0 +1,352 @@
+<html lang="ko" data-theme="light"><head><title>Nexus G2 대두유 범위</title>
+<style>
+/* 레이아웃: 실무형 판단 화면 — 한 줄 결론(참고 범위) → 구매 영향 → 숨 쉬는 범위 차트 → 기간별 표·사건·결과 비교 → 관점 탭 */
+:root {
+  --bg: #f2f5f4; --panel: #ffffff; --panel-2: #f6f8f7; --line: #dbe3e0; --fg: #14201e; --muted: #5a6b68;
+  --oil: #b46f0e; --oil-soft: rgba(180,111,14,.13); --oil-mid: rgba(180,111,14,.30);
+  --up: #cf2b2b; --down: #1f63d6; --ok: #1d8a62; --warn: #b46f0e; --bad: #cf2b2b; --grid: rgba(90,107,104,.14);
+  --classic: #2f6f8f; --keynes: #8a4fb0;
+  --f-display: "Noto Serif KR", "Nanum Myeongjo", Georgia, serif;
+  --f-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0c1315; --panel: #121c1f; --panel-2: #172428; --line: #22343a; --fg: #e4ebe8; --muted: #8aa09c;
+  --oil: #e9a23b; --oil-soft: rgba(233,162,59,.16); --oil-mid: rgba(233,162,59,.34);
+  --up: #f0524f; --down: #4b93ff; --ok: #3fbf8f; --warn: #e9a23b; --bad: #f0524f; --grid: rgba(138,160,156,.12);
+  --classic: #5fb3d9; --keynes: #c08ae6; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0c1315; --panel: #121c1f; --panel-2: #172428; --line: #22343a; --fg: #e4ebe8; --muted: #8aa09c;
+  --oil: #e9a23b; --oil-soft: rgba(233,162,59,.16); --oil-mid: rgba(233,162,59,.34);
+  --up: #f0524f; --down: #4b93ff; --ok: #3fbf8f; --warn: #e9a23b; --bad: #f0524f; --grid: rgba(138,160,156,.12);
+  --classic: #5fb3d9; --keynes: #c08ae6; color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 14px; line-height: 1.55; margin: 0;
+  padding-block: 0 32px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  font-variant-numeric: tabular-nums; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--oil); outline-offset: 2px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 16px; }
+header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-top: 18px; }
+.brand { display: flex; align-items: baseline; gap: 10px; }
+.brand h1 { font-family: var(--f-display); font-size: 22px; margin: 0; }
+.brand .sub { color: var(--muted); font-size: 13px; }
+.spacer { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--muted); background: var(--panel); }
+.chip b { color: var(--fg); font-weight: 600; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.seg button { border: 0; background: transparent; padding: 5px 11px; font-size: 13px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--oil-soft); color: var(--fg); box-shadow: inset 0 -2px 0 var(--oil); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+h2 { font-size: 15px; margin: 0; font-weight: 600; }
+h3 { font-size: 13.5px; margin: 0; font-weight: 600; }
+.note { color: var(--muted); font-size: 12.5px; margin: 0; max-width: 80ch; }
+.up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--muted); }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; border: 1px solid currentColor; white-space: nowrap; }
+.pill.ok { color: var(--ok); } .pill.bad { color: var(--bad); } .pill.warn { color: var(--warn); } .pill.mute { color: var(--muted); }
+/* 상태 지표 띠 · 층 표 */
+.statebar { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.statebar div { border:1px solid var(--line); border-radius:6px; padding:6px 10px; font-size:12.5px; }
+.statebar b { display:block; font-size:15px; }
+.tag { font-size:11px; padding:1px 6px; border-radius:3px; border:1px solid var(--line); margin-left:4px; }
+.tag.m { color:var(--ok, #1a7f37); } .tag.a { color:var(--warn, #9a6700); }
+/* 한 줄 결론 + 구매 영향 */
+.lead { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; }
+.verdict { padding: 18px 20px; display: grid; gap: 12px; align-content: start; }
+.verdict .k { color: var(--muted); font-size: 13px; }
+.verdict .big { font-family: var(--f-display); font-size: clamp(26px, 4vw, 38px); line-height: 1.15; letter-spacing: -.01em; }
+.verdict .big span { white-space: nowrap; }
+.verdict .now { font-size: 14px; color: var(--muted); }
+.rangebar { position: relative; height: 54px; margin-top: 4px; }
+.rb-track { position: absolute; left: 0; right: 0; top: 22px; height: 10px; border-radius: 5px; background: var(--grid); }
+.rb-outer, .rb-inner { position: absolute; top: 22px; height: 10px; border-radius: 5px; transform-origin: center; }
+.rb-outer { background: var(--oil-soft); border: 1px solid var(--oil-mid); }
+.rb-inner { background: var(--oil-mid); }
+.rb-mark { position: absolute; top: 14px; width: 2px; height: 26px; background: var(--fg); }
+.rb-lbl { position: absolute; top: 40px; font-size: 11.5px; color: var(--muted); transform: translateX(-50%); white-space: nowrap; }
+.rb-lbl.t { top: 0; color: var(--fg); font-weight: 600; }
+.caution { display: flex; gap: 10px; align-items: flex-start; background: var(--oil-soft); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.caution .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--oil); margin-top: 6px; flex: 0 0 auto; animation: beat 2.2s ease-in-out infinite; }
+@keyframes beat { 50% { transform: scale(1.6); opacity: .45; } }
+.calc { padding: 18px 20px; display: grid; gap: 12px; align-content: start; }
+.calc .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.calc label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.calc input, .calc select { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--panel-2); min-width: 0; width: 130px; }
+.cost { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cost div { background: var(--panel-2); border-radius: 10px; padding: 10px; display: grid; gap: 2px; }
+.cost .lab { font-size: 11.5px; color: var(--muted); }
+.cost .val { font-size: 18px; font-weight: 700; }
+.cost .sub { font-size: 12px; }
+/* 차트 */
+.chart-card { padding: 14px 16px 10px; }
+.chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.chart-head .ctl { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+.chart-box { position: relative; }
+#chart { width: 100%; height: 360px; display: block; margin-top: 10px; touch-action: pan-y; }
+#chart text { fill: var(--muted); font-size: 11px; font-family: var(--f-body); }
+.fan-outer { fill: var(--oil-soft); } .fan-inner { fill: var(--oil-mid); }
+.fan-mid { stroke: var(--oil); stroke-width: 1.6; stroke-dasharray: 5 4; fill: none; }
+.fan-edge { stroke: var(--oil); stroke-width: 1; fill: none; opacity: .6; }
+.prev-edge { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 4; fill: none; }
+.pline { stroke: var(--fg); stroke-width: 1.5; fill: none; }
+.parea { fill: url(#pgrad); }
+.gridl { stroke: var(--grid); stroke-width: 1; }
+.xhair { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.breathe { animation: breathe var(--bt, 5s) ease-in-out infinite; transform-box: view-box; }
+@keyframes breathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(var(--amp, 1.05)); } }
+.tip { position: absolute; pointer-events: none; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -110%); }
+.chart-foot { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 12px; padding-top: 6px; }
+.sw { display: inline-block; width: 16px; height: 8px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+/* 표·사건·비교 */
+.trio { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; }
+.box { padding: 16px; display: grid; gap: 10px; align-content: start; }
+.tblwrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 500; }
+tr.cur td { background: var(--oil-soft); }
+.events { display: grid; gap: 8px; }
+.ev { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; background: var(--panel-2); border-radius: 10px; padding: 9px 11px; font-size: 13px; }
+.ev .tag { font-size: 11.5px; }
+.ev a { color: inherit; }
+.ev .src { grid-column: 2; font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+/* 탭 */
+.deck { padding: 0; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); padding: 0 10px; overflow-x: auto; }
+.tabs button { background: transparent; border: 0; padding: 12px 14px; color: var(--muted); font-size: 14px; border-bottom: 2px solid transparent; white-space: nowrap; }
+.tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--oil); }
+.pane { padding: 16px; display: grid; gap: 14px; }
+.duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.lens { border-radius: 12px; padding: 14px; display: grid; gap: 10px; align-content: start; background: var(--panel-2); }
+.lens.classic { box-shadow: inset 0 3px 0 var(--classic); }
+.lens.keynes { box-shadow: inset 0 3px 0 var(--keynes); }
+.lens p, .lens li { font-size: 13px; margin: 0; }
+.lens ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+.kv span:nth-child(odd) { color: var(--muted); }
+#lensline { width: 100%; height: 150px; display: block; }
+#lensline text { fill: var(--muted); font-size: 11px; font-family: var(--f-body); }
+.principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.pr { background: var(--panel-2); border-radius: 12px; padding: 14px; display: grid; gap: 8px; align-content: start; }
+.pr .who { font-size: 12px; color: var(--muted); }
+.pr .q { font-family: var(--f-display); font-size: 16px; }
+.pr .fig { font-size: 22px; font-weight: 700; }
+.pr p, .pr li { font-size: 13px; margin: 0; }
+.pr ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.heur { font-size: 11.5px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 6px; }
+.trust { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.trust div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; }
+.trust b { display: block; font-size: 13px; margin-bottom: 2px; }
+footer.hitl { color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 12px; }
+@media (max-width: 980px) { .lead, .trio, .duo { grid-template-columns: minmax(0, 1fr); } #chart { height: 290px; } .cost { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .breathe, .caution .dot, #routemap .lane.flow, #routemap .lane.detour { animation: none !important; } }
+/* 해상 경로 */
+.scen { display: flex; flex-wrap: wrap; gap: 6px; }
+.scen button { border: 1px solid var(--line); background: var(--panel-2); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+.scen button[aria-pressed="true"] { border-color: var(--oil); color: var(--fg); background: var(--oil-soft); }
+.scen button .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); margin-right: 6px; vertical-align: 1px; }
+.routes-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 1180px) { .routes-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); } }
+.mapbox { overflow-x: auto; background: var(--panel-2); border-radius: 10px; }
+#routemap { width: 100%; min-width: 620px; height: 330px; display: block; }
+#routemap text { fill: var(--fg); font-size: 11.5px; font-family: var(--f-body); }
+#routemap .lane { fill: none; stroke: var(--muted); stroke-width: 1.6; opacity: .55; }
+#routemap .lane.flow { stroke: var(--ok); opacity: .9; stroke-dasharray: 6 6; animation: flow 2.4s linear infinite; }
+#routemap .lane.hit { stroke: var(--bad); opacity: .9; stroke-dasharray: 2 5; }
+#routemap .lane.detour { stroke: var(--oil); opacity: 1; stroke-width: 2.2; stroke-dasharray: 8 5; animation: flow 1.6s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -24; } }
+#routemap .node circle { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }
+#routemap .node.korea circle { fill: var(--oil); stroke: var(--oil); }
+#routemap .strait circle { stroke-width: 2; }
+#routemap .strait.normal circle { stroke: var(--ok); fill: var(--panel); }
+#routemap .strait.disrupted circle { stroke: var(--bad); fill: var(--bad); }
+#routemap .strait.elevated circle { stroke: var(--warn); fill: var(--panel); }
+#routemap .strait.unknown circle { stroke: var(--muted); fill: var(--panel); }
+#routemap .sub { fill: var(--muted); font-size: 10.5px; }
+#routemap .tag { fill: var(--oil); font-weight: 600; }
+.straits { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.st { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; display: grid; gap: 2px; }
+.st .k { font-size: 12.5px; font-weight: 600; } .st .m { font-size: 11.5px; color: var(--muted); }
+.side { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.side h3 { font-size: 13.5px; margin: 0; }
+.side ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; }
+.side .eff { font-size: 13px; color: var(--fg); margin: 0; }
+/* 인과 지도 */
+.graph-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; }
+#graph { width: 100%; height: 440px; display: block; background: radial-gradient(ellipse at 50% 45%, var(--panel-2), var(--panel) 70%);
+  border-radius: 10px; cursor: grab; touch-action: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
+.edges { display: grid; gap: 6px; max-height: 440px; overflow-y: auto; padding-right: 4px; }
+.edge { font-size: 12.5px; background: var(--panel-2); border-radius: 8px; padding: 7px 9px; border: 1px solid transparent; }
+.edge.on { border-color: var(--oil); }
+.edge .h { display: flex; gap: 6px; align-items: center; margin-bottom: 2px; color: var(--muted); font-size: 11.5px; }
+.method { display: grid; gap: 10px; max-width: 80ch; }
+.method p, .method li { font-size: 13.5px; margin: 0; }
+.method ul { padding-left: 18px; display: grid; gap: 6px; margin: 0; }
+footer.hitl { color: var(--muted); font-size: 12.5px; }
+</style>
+
+
+<style id="static-copy">
+:root{--f-body:'Malgun Gothic','Noto Sans KR','Apple SD Gothic Neo',sans-serif;--f-display:'Malgun Gothic','Noto Sans KR','Apple SD Gothic Neo',sans-serif}
+body,body *{font-family:'Malgun Gothic','Noto Sans KR','Apple SD Gothic Neo',sans-serif !important}
+.static-banner{margin:12px auto 16px;max-width:1180px;border:1px solid #B0BEC5;border-left:5px solid #37474F;background:#F5F7F8;color:#212121;border-radius:6px;padding:10px 14px;font-size:13px;line-height:1.6}
+.static-banner b{color:#102027}
+.static-banner .muted{color:#546E7A;font-size:12px}
+.tblwrap{overflow:visible !important}
+@media print{.lead,.trio,.duo,.routes-grid,.grid2{grid-template-columns:1fr !important}.card,details,.static-banner{break-inside:avoid-page}*{animation:none !important;transition:none !important}}
+@page{size:A4;margin:10mm}
+</style>
+</head><body><div class="static-banner"><b>G2 보고서 미리보기 (정적 사본)</b> · 데이터 기준일 <b>2026-12-10</b>(CBOT 대두유 근월 정산가 58.32 USc/lb) · 서버 생성일 <b>2026-12-11</b><br>
+서버 G2 화면(대화형)을 같은 날 산출값 그대로 정적 페이지로 옮겼다. 입력 칸·탭·인과 지도 같은 대화형 요소는 기본값으로 고정하거나 뺐고, 숫자는 손대지 않았다.<br>
+<b>참고 범위의 실측 포함률</b> — 이 범위는 같은 방식(중심 = 현재 정산가, 폭 = 최근 변동성 EWMA × √기간 × 정규 분위)으로 과거에 매일 만들어 실제 정산가와 대조한 백테스트를 거쳤다. 확률 약속이 아니라 과거에 실제로 담은 비율이다.
+<table style="border-collapse:collapse;margin-top:6px;font-size:12px"><tr style="text-align:left"><th style="padding:2px 8px">지평</th><th style="padding:2px 8px">80% 참고 범위(USc/lb)</th><th style="padding:2px 8px">2012~ 포함률</th><th style="padding:2px 8px">최근 250회 포함률</th><th style="padding:2px 8px">최근 250회 위로 이탈</th><th style="padding:2px 8px">직전 범위 채점</th></tr>
+<tr><td style="padding:2px 8px">1일</td><td style="padding:2px 8px">57.24 ~ 59.42</td><td style="padding:2px 8px">80.7%</td><td style="padding:2px 8px">77.2%</td><td style="padding:2px 8px">11.6%</td><td style="padding:2px 8px">2026-12-09 발행 56.56~58.74 → 범위 안</td></tr><tr><td style="padding:2px 8px">1주</td><td style="padding:2px 8px">55.93 ~ 60.81</td><td style="padding:2px 8px">78.8%</td><td style="padding:2px 8px">73.2%</td><td style="padding:2px 8px">14.4%</td><td style="padding:2px 8px">2026-12-03 발행 57.46~62.18 → 범위 안</td></tr><tr><td style="padding:2px 8px">1개월</td><td style="padding:2px 8px">53.64 ~ 63.41</td><td style="padding:2px 8px">78.6%</td><td style="padding:2px 8px">66.8%</td><td style="padding:2px 8px">25.2%</td><td style="padding:2px 8px">2026-11-11 발행 59.00~69.17 → 범위 밖</td></tr><tr><td style="padding:2px 8px">3개월</td><td style="padding:2px 8px">50.45 ~ 67.42</td><td style="padding:2px 8px">76.5%</td><td style="padding:2px 8px">67.6%</td><td style="padding:2px 8px">30.4%</td><td style="padding:2px 8px">2026-09-16 발행 57.82~82.79 → 범위 안</td></tr></table>
+<span class="muted">목표 포함률 80%. 1개월·3개월 범위는 최근 1년 포함률이 목표보다 12~13%p 낮고, 벗어난 경우가 대부분 위쪽이다. 2026-11-20부터 새 점검 구간(전향 락박스)을 쌓는 중이라 그 구간 포함률은 아직 표본이 없다.</span></div>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><h1>Nexus G2</h1><span class="sub">대두유 가격 참고 범위</span></div>
+    <span class="chip">정산가 기준일 <b id="asof">2026-12-10</b></span>
+    <span class="spacer"></span>
+    <span class="chip">단위 USc/lb(센트/파운드) · 1 USc/lb = 22.0462 $/톤</span>
+  </header>
+
+  <section class="lead">
+    <div class="card verdict">
+      <span class="k" id="v-k">CBOT 대두유 근월 정산가 · 3개월 뒤 참고 범위 — 가운데 50%(P25~P75, USc/lb)</span>
+      <div class="big" id="v-big"><span>54.04</span> ~ <span>62.94</span></div>
+      <div class="now" id="v-now">지금 58.32 <span class="up">(+1.2%)</span> · 80% 범위(P10~P90) 50.45 ~ 67.42 · 기준일 2026-12-10</div>
+      <div class="rangebar" id="rangebar" aria-hidden="true"><div class="rb-track"></div>
+      <div class="rb-outer" style="left:4.04%;width:calc(94.60% - 4.04%);--amp:1.0554999999999999;--bt:5.7s"></div>
+      <div class="rb-inner" style="left:23.20%;width:calc(70.69% - 23.20%)"></div>
+      <div class="rb-mark" style="left:46.04%"></div>
+      <span class="rb-lbl t" style="left:46.04%">지금</span>
+      <span class="rb-lbl" style="left:4.04%">P10</span><span class="rb-lbl" style="left:46.04%">P50</span><span class="rb-lbl" style="left:94.60%">P90</span></div>
+      <div class="caution" id="caution"><span class="dot"></span><span id="caution-t">범위 폭이 지금 가격의 29%입니다 · 지난주(2026-12-03)보다 넓어졌습니다(28.3% → 29.1%) · 최근 20일 변동성은 1년 평균의 0.97배 · 같은 방식을 2012년부터 매일 적용했을 때 3개월 뒤 실제 가격이 80% 범위 안에 든 비율 76.5%(목표 80%) · 50% 범위 안 47.4%(목표 50%) · 위로 벗어난 비율 13.1% · 아래로 10.4%(각 목표 10%) — 급등 국면에서는 위쪽 이탈이 몰렸습니다.</span></div>
+    </div>
+    <div class="card calc" aria-label="구매 영향 계산">
+      <h2>구매 영향 미리 보기</h2>
+      <p class="note">계산 가정(서버 화면 기본값): 물량 1,000톤(예시) · 가격 결정 시점 3개월 뒤 · 원화 표시 · 원산지 아르헨티나 · 조대두유(1507.10) · 기타 비용 0원/톤. 정적 사본이라 입력을 바꿀 수 없다.</p>
+      <div class="cost" id="cost"><div><span class="lab">낮은 쪽(P10)</span><span class="val">12.66억 원</span><span class="sub">톤당 1,266,326원</span></div><div><span class="lab">중앙(P50)</span><span class="val">14.45억 원</span><span class="sub">톤당 1,444,917원</span></div><div><span class="lab">높은 쪽(P90)</span><span class="val">16.42억 원</span><span class="sub">톤당 1,641,763원</span></div></div>
+      <div class="tblwrap"><table id="layers"><thead><tr><th>층</th><th>지금</th><th>3개월 뒤 P10~P90</th><th>근거</th></tr></thead><tbody>
+        <tr><td>선물(CBOT 정산가)</td><td>$1,285.7/t</td><td>$1112~1486/t</td><td><span class="tag m">측정</span> 정산가 <span class="tag a">가정</span> B4a′ 범위</td></tr>
+        <tr><td>basis·운임·보험(잔차)</td><td>$-253.3/t</td><td>선물이 $1 오르면 약 $0.60 상쇄</td><td><span class="tag m">측정</span> 관세청 CIF − CBOT(200개월, 지금 이력 하위 2.5%) <span class="tag a">가정</span> 2개월 시차 정렬·선물 반응 β</td></tr>
+        <tr><td>환율(원/달러)</td><td>1,329.74</td><td>1,255.7~1,408.4</td><td><span class="tag m">측정</span> yfinance KRW=X 일별 2026-12-10 <span class="tag a">가정</span> 선물과 독립 · 원화 폭의 약 22.6%</td></tr>
+        <tr><td>관세(아르헨티나 · 1507.10)</td><td>5%</td><td>—</td><td><span class="tag m">세율표 확인</span> 과세가격 CIF 기준</td></tr>
+        <tr><td>기타 비용</td><td>0원/t</td><td>—</td><td><span class="tag a">직접 입력</span> 항만·내륙 운송·LC·정제비 등</td></tr></tbody></table></div>
+      <p class="note" id="calc-note">도착원가 참고 범위 = (선물 + 잔차) × 환율 × (1 + 관세) + 기타 비용. 잔차(관세청 실측 CIF와 CBOT 환산의 차이)는 미국 선물에만 있는 움직임을 상당 부분 상쇄해(월별 상관 -0.61), 도착원가 폭이 선물만 볼 때보다 좁습니다. 부가세(매입세액 공제)는 원가에서 빼고 자금 부담으로만 봅니다. 과거 표본에 근거한 참고 범위이며 확률 약속이 아닙니다.</p>
+      <div class="statebar" id="statebar"><div>가격 위치<b>20.6 · 55.3 · 83.1</b>최근 1년·5년·2010~ 백분위</div><div>변동성<b>23.2%</b>최근 5년 중 하위 11.6%</div><div>3개월 상승 꼬리<b>+35.7%</b>과거 표본 상위 5% 평균</div><div>도착가−CBOT 잔차<b>$-253.3/t</b>이력 하위 2.5%(2026-10)</div></div>
+    </div>
+  </section>
+
+  <section class="card chart-card">
+    <div class="chart-head">
+      <h2>정산가와 참고 범위</h2>
+      <span class="note">표시: 최근 1년 정산가 · 3개월 뒤 참고 범위</span>
+    </div>
+    <div class="chart-box"><svg id="chart" role="img" aria-label="정산가 추이와 지평별 참고 범위" viewBox="0 0 1175 360"><defs><linearGradient id="pgrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="currentColor" stop-opacity=".16"></stop><stop offset="100%" stop-color="currentColor" stop-opacity="0"></stop></linearGradient></defs><line x1="8" x2="1111" y1="336" y2="336" class="gridl"></line><text x="1117" y="340">46.34</text><line x1="8" x2="1111" y1="271.59999999999997" y2="271.59999999999997" class="gridl"></line><text x="1117" y="275.59999999999997">53.20</text><line x1="8" x2="1111" y1="207.20000000000002" y2="207.20000000000002" class="gridl"></line><text x="1117" y="211.20000000000002">60.06</text><line x1="8" x2="1111" y1="142.8" y2="142.8" class="gridl"></line><text x="1117" y="146.8">66.93</text><line x1="8" x2="1111" y1="78.4" y2="78.4" class="gridl"></line><text x="1117" y="82.4">73.79</text><line x1="8" x2="1111" y1="14" y2="14" class="gridl"></line><text x="1117" y="18">80.65</text><text x="8" y="354" text-anchor="middle">25.12</text><text x="140.65478841870825" y="354" text-anchor="middle">26.02</text><text x="283.1358574610245" y="354" text-anchor="middle">26.04</text><text x="432.9866369710468" y="354" text-anchor="middle">26.06</text><text x="587.750556792873" y="354" text-anchor="middle">26.08</text><text x="732.6881959910913" y="354" text-anchor="middle">26.10</text><text x="882.5389755011136" y="354" text-anchor="middle">26.12</text><path d="M8.0,294.1L10.5,296.4L12.9,304.2L20.3,306.5L22.7,317.0L25.2,315.5L27.7,319.4L30.1,321.4L37.5,315.3L39.9,317.6L42.4,310.8L47.3,313.7L54.7,313.1L57.1,311.7L59.6,319.8L64.5,312.3L71.9,306.6L74.3,311.0L76.8,312.7L79.2,310.8L81.7,308.6L89.1,303.3L91.5,294.3L94.0,294.5L96.4,273.8L98.9,277.2L108.7,277.6L111.2,264.0L113.6,266.2L116.1,264.2L123.5,265.1L125.9,260.3L128.4,261.2L130.8,263.8L133.3,268.7L140.7,271.6L143.1,259.5L145.6,248.5L148.0,248.6L150.5,251.6L157.9,238.9L160.3,233.4L162.8,235.5L165.2,230.9L167.7,235.2L177.5,233.2L180.0,221.0L182.4,210.8L184.9,217.9L192.2,213.5L194.7,207.5L197.2,205.4L199.6,195.7L202.1,195.7L209.4,187.4L211.9,186.5L214.4,178.8L216.8,157.9L219.3,149.5L226.6,153.8L229.1,157.8L231.5,141.4L234.0,138.9L236.5,138.9L243.8,170.8L246.3,151.8L248.7,155.9L251.2,157.0L253.7,156.1L261.0,155.4L263.5,154.0L265.9,141.2L268.4,132.5L270.9,138.3L278.2,128.3L280.7,124.5L283.1,141.1L285.6,123.9L295.4,114.4L297.9,116.6L300.3,138.2L302.8,135.5L305.2,141.3L312.6,146.8L315.1,147.4L317.5,136.5L320.0,120.2L322.4,131.2L329.8,117.4L332.3,93.9L334.7,98.2L337.2,98.4L339.6,96.0L347.0,92.7L349.5,82.2L351.9,64.1L354.4,54.3L356.8,51.5L364.2,38.7L366.7,35.1L369.1,52.9L371.6,66.2L374.0,64.6L381.4,70.0L383.9,54.8L386.3,64.6L388.8,68.7L391.2,77.5L398.6,61.1L401.1,62.9L403.5,70.2L406.0,77.6L408.4,76.6L418.2,73.0L420.7,64.6L423.2,51.1L425.6,41.5L433.0,28.6L435.4,35.0L437.9,32.2L440.4,54.9L442.8,75.3L450.2,71.2L452.6,67.9L455.1,63.9L457.6,72.2L460.0,73.8L467.4,72.9L469.8,86.5L472.3,99.5L474.7,116.9L484.6,103.2L487.0,108.4L489.5,119.0L491.9,106.3L494.4,101.7L501.8,122.7L504.2,144.5L506.7,141.9L509.1,142.6L519.0,131.3L521.4,125.3L523.9,100.9L526.3,109.7L528.8,105.9L536.2,85.4L538.6,85.4L541.1,86.5L543.5,91.1L546.0,68.8L553.4,70.0L555.8,73.6L558.3,62.5L560.7,61.5L563.2,73.3L570.6,100.2L573.0,106.8L575.5,121.7L577.9,129.4L580.4,141.0L587.8,126.2L590.2,131.0L592.7,135.1L595.1,135.5L597.6,131.2L604.9,119.0L607.4,128.5L609.9,123.7L612.3,126.4L614.8,122.9L622.1,100.4L624.6,116.9L627.1,115.3L629.5,102.9L632.0,120.0L639.3,140.9L641.8,137.2L644.3,140.0L646.7,132.7L649.2,108.4L656.5,109.3L659.0,91.7L661.4,109.3L663.9,118.6L666.4,125.4L676.2,112.3L678.6,113.9L681.1,101.9L683.6,123.2L690.9,120.0L693.4,115.1L695.8,121.6L698.3,126.3L700.8,135.5L708.1,129.7L710.6,138.6L713.0,139.8L715.5,142.8L717.9,139.7L725.3,141.1L727.8,134.1L730.2,134.1L732.7,142.4L735.1,130.7L742.5,123.8L745.0,117.9L747.4,138.2L749.9,136.3L752.3,135.3L759.7,129.9L762.2,135.8L764.6,141.6L767.1,140.7L769.5,140.9L776.9,145.0L779.4,144.6L781.8,151.8L784.3,144.5L786.7,143.7L794.1,142.0L796.6,144.8L799.0,155.6L801.5,154.9L803.9,152.4L811.3,160.1L813.8,158.2L816.2,174.7L818.7,186.8L821.1,186.6L828.5,188.7L831.0,181.8L833.4,171.4L835.9,175.7L838.3,172.4L845.7,187.2L848.1,187.8L850.6,208.9L853.1,207.0L855.5,209.6L862.9,213.8L865.3,225.5L867.8,225.8L872.7,218.5L880.1,222.3L882.5,213.3L885.0,205.5L887.5,210.0L889.9,214.5L897.3,233.0L899.7,227.6L902.2,230.0L904.6,223.6L904.6481069042317,336L8,336Z" class="parea" style="color:var(--fg)"></path><path d="M8.0,294.1L10.5,296.4L12.9,304.2L20.3,306.5L22.7,317.0L25.2,315.5L27.7,319.4L30.1,321.4L37.5,315.3L39.9,317.6L42.4,310.8L47.3,313.7L54.7,313.1L57.1,311.7L59.6,319.8L64.5,312.3L71.9,306.6L74.3,311.0L76.8,312.7L79.2,310.8L81.7,308.6L89.1,303.3L91.5,294.3L94.0,294.5L96.4,273.8L98.9,277.2L108.7,277.6L111.2,264.0L113.6,266.2L116.1,264.2L123.5,265.1L125.9,260.3L128.4,261.2L130.8,263.8L133.3,268.7L140.7,271.6L143.1,259.5L145.6,248.5L148.0,248.6L150.5,251.6L157.9,238.9L160.3,233.4L162.8,235.5L165.2,230.9L167.7,235.2L177.5,233.2L180.0,221.0L182.4,210.8L184.9,217.9L192.2,213.5L194.7,207.5L197.2,205.4L199.6,195.7L202.1,195.7L209.4,187.4L211.9,186.5L214.4,178.8L216.8,157.9L219.3,149.5L226.6,153.8L229.1,157.8L231.5,141.4L234.0,138.9L236.5,138.9L243.8,170.8L246.3,151.8L248.7,155.9L251.2,157.0L253.7,156.1L261.0,155.4L263.5,154.0L265.9,141.2L268.4,132.5L270.9,138.3L278.2,128.3L280.7,124.5L283.1,141.1L285.6,123.9L295.4,114.4L297.9,116.6L300.3,138.2L302.8,135.5L305.2,141.3L312.6,146.8L315.1,147.4L317.5,136.5L320.0,120.2L322.4,131.2L329.8,117.4L332.3,93.9L334.7,98.2L337.2,98.4L339.6,96.0L347.0,92.7L349.5,82.2L351.9,64.1L354.4,54.3L356.8,51.5L364.2,38.7L366.7,35.1L369.1,52.9L371.6,66.2L374.0,64.6L381.4,70.0L383.9,54.8L386.3,64.6L388.8,68.7L391.2,77.5L398.6,61.1L401.1,62.9L403.5,70.2L406.0,77.6L408.4,76.6L418.2,73.0L420.7,64.6L423.2,51.1L425.6,41.5L433.0,28.6L435.4,35.0L437.9,32.2L440.4,54.9L442.8,75.3L450.2,71.2L452.6,67.9L455.1,63.9L457.6,72.2L460.0,73.8L467.4,72.9L469.8,86.5L472.3,99.5L474.7,116.9L484.6,103.2L487.0,108.4L489.5,119.0L491.9,106.3L494.4,101.7L501.8,122.7L504.2,144.5L506.7,141.9L509.1,142.6L519.0,131.3L521.4,125.3L523.9,100.9L526.3,109.7L528.8,105.9L536.2,85.4L538.6,85.4L541.1,86.5L543.5,91.1L546.0,68.8L553.4,70.0L555.8,73.6L558.3,62.5L560.7,61.5L563.2,73.3L570.6,100.2L573.0,106.8L575.5,121.7L577.9,129.4L580.4,141.0L587.8,126.2L590.2,131.0L592.7,135.1L595.1,135.5L597.6,131.2L604.9,119.0L607.4,128.5L609.9,123.7L612.3,126.4L614.8,122.9L622.1,100.4L624.6,116.9L627.1,115.3L629.5,102.9L632.0,120.0L639.3,140.9L641.8,137.2L644.3,140.0L646.7,132.7L649.2,108.4L656.5,109.3L659.0,91.7L661.4,109.3L663.9,118.6L666.4,125.4L676.2,112.3L678.6,113.9L681.1,101.9L683.6,123.2L690.9,120.0L693.4,115.1L695.8,121.6L698.3,126.3L700.8,135.5L708.1,129.7L710.6,138.6L713.0,139.8L715.5,142.8L717.9,139.7L725.3,141.1L727.8,134.1L730.2,134.1L732.7,142.4L735.1,130.7L742.5,123.8L745.0,117.9L747.4,138.2L749.9,136.3L752.3,135.3L759.7,129.9L762.2,135.8L764.6,141.6L767.1,140.7L769.5,140.9L776.9,145.0L779.4,144.6L781.8,151.8L784.3,144.5L786.7,143.7L794.1,142.0L796.6,144.8L799.0,155.6L801.5,154.9L803.9,152.4L811.3,160.1L813.8,158.2L816.2,174.7L818.7,186.8L821.1,186.6L828.5,188.7L831.0,181.8L833.4,171.4L835.9,175.7L838.3,172.4L845.7,187.2L848.1,187.8L850.6,208.9L853.1,207.0L855.5,209.6L862.9,213.8L865.3,225.5L867.8,225.8L872.7,218.5L880.1,222.3L882.5,213.3L885.0,205.5L887.5,210.0L889.9,214.5L897.3,233.0L899.7,227.6L902.2,230.0L904.6,223.6" class="pline"></path><path d="M887.4521158129177,209.96021452097114L1093.804008908686,125.11717042175522M887.4521158129177,209.96021452097114L1093.804008908686,283.63476055845405" class="prev-edge"></path><g class="breathe" style="transform-origin:904.6481069042317px 223.56888862980557px;--amp:1.0554999999999999;--bt:5.7s"><path d="M904.6481069042317,223.56888862980557L1111,138.16272698125857L1111,297.4311405170655Z" class="fan-outer"></path><path d="M904.6481069042317,223.56888862980557L1111,180.2088373313125L1111,263.73794048208924Z" class="fan-inner"></path><path d="M904.6481069042317,223.56888862980557L1111,138.16272698125857M904.6481069042317,223.56888862980557L1111,297.4311405170655" class="fan-edge"></path></g><path d="M904.6481069042317,223.56888862980557L1111,223.56888862980557" class="fan-mid"></path><circle cx="904.6481069042317" cy="223.56888862980557" r="4" fill="var(--oil)"></circle><text x="1107" y="132.16272698125857" text-anchor="end" style="fill:var(--oil);font-weight:600">P90 67.42</text><text x="1107" y="218.56888862980557" text-anchor="end" style="fill:var(--oil);font-weight:600">P50 58.32</text><text x="1107" y="311.4311405170655" text-anchor="end" style="fill:var(--oil);font-weight:600">P10 50.45</text><text x="1111" y="16" text-anchor="end">2027-03-04 (3개월)</text><line class="xhair" y1="14" y2="336" visibility="hidden"></line><circle r="3.5" fill="var(--fg)" visibility="hidden"></circle></svg></div>
+    <div class="chart-foot">
+      <span><i class="sw" style="background:var(--oil-soft)"></i>P10~P90</span>
+      <span><i class="sw" style="background:var(--oil-mid)"></i>P25~P75</span>
+      <span><i class="sw" style="height:2px;background:var(--muted)"></i>지난주 같은 방식 범위</span>
+      <span>범위의 숨 쉬는 폭은 최근 변동성 국면에 비례합니다. 범위는 과거 변동의 요약이며 가격 전망이 아닙니다.</span>
+    </div>
+  </section>
+
+  <section class="trio">
+    <div class="card box">
+      <h2>기간별 참고 범위</h2>
+      <div class="tblwrap"><table id="htbl"><thead><tr><th>기간</th><th>P10</th><th>P25</th><th>P50(지금)</th><th>P75</th><th>P90</th><th>80% 폭 · 지난주 대비</th><th>적중 2012~(80%)</th><th>최근 1년 적중(80%)</th><th>그 기간 전 범위 → 오늘 실제</th></tr></thead><tbody><tr class=""><td>1일 뒤</td><td>57.24</td><td>57.75</td><td>58.32</td><td>58.90</td><td>59.42</td><td>3.7% <span class="up">+6.1%</span></td><td><span class="pill ok">80.7%</span></td><td><span class="pill ok">77.2%</span></td><td>2026-12-09 발행 56.56~58.74 → <span class="pill ok">80% 범위 안</span></td></tr><tr class=""><td>1주 뒤</td><td>55.93</td><td>57.05</td><td>58.32</td><td>59.62</td><td>60.81</td><td>8.4% <span class="up">+6.1%</span></td><td><span class="pill ok">78.8%</span></td><td><span class="pill warn">73.2%</span></td><td>2026-12-03 발행 57.46~62.18 → <span class="pill ok">80% 범위 안</span></td></tr><tr class=""><td>1개월 뒤</td><td>53.64</td><td>55.81</td><td>58.32</td><td>60.95</td><td>63.41</td><td>16.8% <span class="up">+2.9%</span></td><td><span class="pill ok">78.6%</span></td><td><span class="pill warn">66.8%</span></td><td>2026-11-11 발행 59.00~69.17 → <span class="pill bad">아래로 벗어남</span></td></tr><tr class="cur"><td>3개월 뒤</td><td>50.45</td><td>54.04</td><td>58.32</td><td>62.94</td><td>67.42</td><td>29.1% <span class="up">+2.9%</span></td><td><span class="pill ok">76.5%</span></td><td><span class="pill warn">67.6%</span></td><td>2026-09-16 발행 57.82~82.79 → <span class="pill ok">80% 범위 안</span></td></tr></tbody></table></div>
+      <p class="note" id="htbl-note">P50은 설계상 지금 가격(무드리프트)이라 주간 변화가 가격 변화와 같습니다. 2012년부터의 적중은 3,700여 일의 장기 성적이라 한 주로는 거의 움직이지 않으므로, 최근 1년 적중과 '그 기간 전에 낸 범위가 오늘 실제로 맞았는지'를 함께 봅니다. 폭 변화는 최근 변동성 변화와 같습니다.</p>
+      <p class="note">적중률 = 같은 방식으로 과거에 만든 80% 범위가 실제 정산가를 담은 비율(목표 80%).</p>
+    </div>
+    <div class="card box">
+      <h2>범위에 영향을 줄 수 있는 사건</h2>
+      <p class="note">아래 사건은 범위 숫자에 아직 반영되지 않았습니다. 읽고 판단에 보태는 참고 목록입니다.</p>
+      <div class="events" id="events"><div class="ev"><span class="pill bad tag">물류</span><span>바브엘만데브 탱커 통과 -51.8% (평시 대비, PortWatch 2026-12-06)</span><span class="src">해상 경로 탭에서 우회로·과거 선례 확인</span></div><div class="ev"><span class="pill bad tag">물류</span><span>호르무즈 탱커 통과 -99.2% (평시 대비, PortWatch 2026-12-06)</span><span class="src">해상 경로 탭에서 우회로·과거 선례 확인</span></div><div class="ev"><span class="pill warn tag">경보</span><span>호르무즈 해사 경보 보도 12건(최근 14일, 마지막 2026-12-09)</span><span class="src"><a href="https://news.google.com/rss/articles/CBMiUkFVX3lxTE9XbDBoRnZDdFF6SzdBMTBIcHkwVGdPREdyYk1fd3ZHbFVsbDFfNnJfNEdLamxZOTltN1hJOUo1b1FUd2l3QzdLZTlHLXNBOFBzQ3c?oc=5" target="_blank" rel="noopener">[UKMTO] UKMTO reports two tanker incidents near Oman; Iran says tanker hit mine - Digg</a> · Digg</span></div><div class="ev"><span class="pill warn tag">경보</span><span>기타 해역 해사 경보 보도 4건(최근 14일, 마지막 2026-12-06)</span><span class="src"><a href="https://news.google.com/rss/articles/CBMi6AFBVV95cUxNdm5pRG42Z2lkdGZuR0UzXzRyUG51TjgzZDV6ZV96TVlEVU5uQ1paM2R2a1hwV0E4aVgwc2s3LWVRTE8yUGl6cm5pSnNPNFFhTG9vZ0haS1U4SnBMNUN0ZENRUk9fV0pJejZ2eTZKSS1mVV90emw1MUZUWmpaRl8tNEJQNVphMmd3T0ZGU2U0dkVQNlVCQ0ZoZkVBd2FqUHl5R1JtcF8xdkJ3Zl9OMS1kLTdTOXdRa1pzbUtBNXRfYXktejZDNVZTNkJyT1YzTjBqQW42R2JreV90cjNzZmNaTmZQdkFpOGdn?oc=5" target="_blank" rel="noopener">[UKMTO] UKMTO Says Unknown Projectile Struck Tanker at Anchor 13 Nautical Miles East of Khor Fakkan: 8 outlets compared - NewsCord</a> · NewsCord</span></div><div class="ev"><span class="pill warn tag">경보</span><span>홍해·아덴만 해사 경보 보도 1건(최근 14일, 마지막 2026-12-09)</span><span class="src"><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxOMnB6SlFwbjlZNUJwSnRSYlgzcjc5QjROYi1hQ0Z1TzIyQ0phWHVjclUxa1YzYjA4WmNzdk9MUnVPU1BVU3FxWG9JTW8tWTdfbVRRNUlDa2owSm5xcm0xNXJYai1nQXphRXVRM0hHdENnUDItNXMwQ0VIZjJYeVE2ekZqcEMya1FVQzR3NjRVREVqQTZvenlrbW9n?oc=5" target="_blank" rel="noopener">[UKMTO] Cargo Ship Reports Gunfire Incident Off Yemen: UKMTO - Ship &amp; Bunker</a> · Ship &amp; Bunker</span></div><div class="ev"><span class="pill bad tag">상승 요인</span><span>호르무즈·말라카 해협 위기 → 탱커 운임 급등 → CIF 비용 증가 → 한국 수입가 상승</span><span class="src">인과 사슬 CE-010 · 검증</span></div><div class="ev"><span class="pill bad tag">상승 요인</span><span>수에즈·홍해 후티 공격 → 희망봉 우회 → 유효 선복 감소 → 운임 급등 → 한국 수입 CIF 상승</span><span class="src">인과 사슬 CE-013 · 검증</span></div></div>
+    </div>
+  </section>
+
+  <section class="card box" id="g3">
+    <h2>G3 미리보기 — 구매 방식·시점 시뮬레이션 <span class="note" style="font-weight:400">과거 표본 서술 · 판단은 담당자 승인 절차</span></h2>
+    <p class="note">계산 가정(서버 화면 기본값): 비용 비중 부족(늦게 사서 비싸짐) 2 : 과잉(일찍 사서 손해) 1 · 보유 2개월.</p>
+    <div class="cost" id="g3kpi"><div><span class="lab">비용 비중 반영 기준가 · 1개월</span><span class="val">59.98</span><span class="sub">지금 대비 +2.9% · 분위 67%</span></div><div><span class="lab">비용 비중 반영 기준가 · 3개월</span><span class="val">61.23</span><span class="sub">지금 대비 +5.0% · 분위 67%</span></div><div><span class="lab">마지막 가격 결정 시점(보유 2개월 · 운송 40~50일)</span><span class="val">2026-12-21 ~ 2026-12-31</span><span class="sub">보유분 소진 전 도착 기준</span></div><div><span class="lab">관세 5% 원산지가 0% 원산지와 같아지려면</span><span class="val">4.76% 이상 저렴</span><span class="sub">과세가격(CIF) 기준</span></div></div>
+    <h3 style="margin:14px 0 6px">구매 방식별 과거 사후 차이(톤당, 겹치지 않는 60거래일 창)</h3>
+    <div class="tblwrap"><table id="policy"><thead><tr><th>방식</th><th>지금 일괄 대비 평균</th><th>불리한 상위 5% 평균</th><th>창 안 최저가 대비 평균</th><th>최저가 대비 불리한 상위 5%</th></tr></thead><tbody><tr><td>지금 일괄</td><td>0.0% <span class="note">(±0)</span></td><td>0.0%</td><td>+8.4%</td><td>+25.6%</td></tr><tr><td>20거래일 뒤 일괄</td><td>+0.8% <span class="note">(±0.92)</span></td><td>+17.1%</td><td>+9%</td><td>+28.5%</td></tr><tr><td>40거래일 뒤 일괄</td><td>+0.8% <span class="note">(±1.38)</span></td><td>+29.3%</td><td>+8.7%</td><td>+33.8%</td></tr><tr><td>60거래일 뒤 일괄</td><td>+1.1% <span class="note">(±1.6)</span></td><td>+39.7%</td><td>+9%</td><td>+40.6%</td></tr><tr><td>2회 분할(60일)</td><td>+0.8% <span class="note">(±0.58)</span></td><td>+11.6%</td><td>+9.1%</td><td>+22%</td></tr><tr><td>3회 분할(60일)</td><td>+0.5% <span class="note">(±0.72)</span></td><td>+14.0%</td><td>+8.7%</td><td>+22.5%</td></tr><tr><td>4회 분할(60일)</td><td>+0.8% <span class="note">(±0.75)</span></td><td>+15.4%</td><td>+9%</td><td>+23.6%</td></tr></tbody></table></div>
+    <p class="note" id="policy-note">2012년부터 겹치지 않는 60거래일 창 62개의 과거 표본입니다. 평균 차이는 표준오차(±) 안에서 서로 구분되지 않고, 차이는 주로 불리한 꼬리에서 납니다. 비용 비중 기준가는 '늦게 사서 비싸지는 비용 : 일찍 사서 손해 보는 비용' 비율로 범위의 분위를 고른 값입니다. 연속 근월 계열이라 같은 계약 라벨로 다시 계산하기 전까지 참고값이며, 구매·보류 권고가 아닙니다.</p>
+    <h3 style="margin:14px 0 6px">범위 양 끝에서의 선택지 결과(위 계산기 물량·시점 기준)</h3>
+    <div class="tblwrap"><table id="opts"><thead><tr><th>선택지</th><th>가격이 P90까지 오르면</th><th>가격이 P10까지 내리면</th><th>추가 비용·자금 부담</th><th>확인할 것</th></tr></thead><tbody>
+      <tr><td>가격 미고정(결정일 시가)</td><td class="up">+2.67억 원</td><td class="down">-2.31억 원</td><td>없음</td><td>결정일까지 시세 노출 유지</td></tr>
+      <tr><td>지금 가격 기준으로 고정</td><td>0 (상승분 회피)</td><td>0 (하락분 포기)</td><td>공급사 고정가 프리미엄·선급 조건(미반영)</td><td>견적의 고정 조건·인도 시점</td></tr>
+      <tr><td>선물로 헤지</td><td>선물 이익이 상승분 상쇄</td><td>선물 손실이 하락분 상쇄</td><td>증거금·수수료</td><td>사내 승인 후 중개사 견적</td></tr></tbody></table></div>
+  </section>
+
+  <section class="card deck">
+    
+
+    <div class="pane" data-pane="lens2"><h2 style="margin:0">두 관점: 고전파 · 케인스</h2>
+      <p class="note">같은 시장을 두 학파의 눈으로 봅니다. 고전파는 공급·비용·대체 관계가 가격을 끌어당기는 자리(기초가치)를, 케인스 관점은 기대·불확실성·시장 지배력 때문에 가격이 그 자리에서 오래 벗어나는 폭을 봅니다. 두 구간이 겹치는 곳과 어긋나는 곳이 판단의 출발점입니다.</p>
+      <svg id="lensline" role="img" aria-label="두 관점의 구간 비교" viewBox="0 0 1175 150"><text x="40" y="21">고전파 기초가치(등가 P25~P75)</text><rect x="98.77522869173804" y="26" width="428.9337398964232" height="8" rx="4" fill="var(--classic)" opacity="0.35"></rect><rect x="251.11727409128298" y="23" width="2" height="14" fill="var(--classic)"></rect><text x="98.77522869173804" y="48" text-anchor="middle">50.60</text><text x="527.7089685881613" y="48" text-anchor="middle">62.74</text><text x="40" y="61">케인스 · 불확실성 조정 3개월</text><rect x="160.25337592565708" y="66" width="892.4931029475822" height="8" rx="4" fill="var(--keynes)" opacity="0.35"></rect><rect x="417.1789361599148" y="63" width="2" height="14" fill="var(--keynes)"></rect><text x="160.25337592565708" y="88" text-anchor="middle">52.34</text><text x="1052.7464788732393" y="88" text-anchor="middle">77.60</text><text x="40" y="101">기준선 3개월(P10~P90)</text><rect x="93.47538841295197" y="106" width="599.5885968733363" height="8" rx="4" fill="var(--oil)" opacity="0.35"></rect><rect x="370.54034170659696" y="103" width="2" height="14" fill="var(--oil)"></rect><text x="93.47538841295197" y="128" text-anchor="middle">50.45</text><text x="693.0639852862882" y="128" text-anchor="middle">67.42</text><line x1="371.54034170659696" x2="371.54034170659696" y1="14" y2="142" stroke="var(--fg)" stroke-dasharray="3 3"></line><text x="375.54034170659696" y="12" style="fill:var(--fg);font-weight:600">지금 58.32</text></svg>
+      <div class="duo">
+        <div class="lens classic" id="lens-c"><h3>고전파 — 공급·비용·대체가 끌어당기는 자리</h3>
+      <p>가격은 길게 보면 생산비와 대체재 가격에 맞춰진다는 관점입니다. 대두유를 팜유·난방유·대두박과의 오랜 상대가격으로 다시 계산해 '기초가치 구간'을 만들었습니다.</p>
+      <ul><li><b>팜유 대체 등가</b>: 50.60 ~ 61.58 (중앙 54.94) — 대두유−팜유 가격 차이(최근 3년), 지금 차이 270$/MT, 벌어진 차이가 절반으로 줄어드는 데 약 5.7개월</li><li><b>바이오연료 등가(BOHO)</b>: 64.23 ~ 73.06 (중앙 66.99) — 대두유−난방유 갤런당 차이(최근 3년), 지금 차이 0.56$/gal</li><li><b>압착 유지 비중(oil share)</b>: 44.82 ~ 62.74 (중앙 52.53) — 크러시 가치 중 유지 몫(최근 3년), 지금 차이 49.1% 유지 비중 <span class="note">(대두박은 UTC 일봉 근월(거래량 기준) — 정산가·롤 달력 불일치로 진단용)</span></li></ul>
+      <div class="kv"><span>세 등가의 중앙 구간</span><span>50.60 ~ 62.74 (중앙 54.94)</span>
+      <span>지금 가격 위치</span><span>중앙보다 +6.2%</span></div>
+      <p class="note">한계: 상대가격이 과거 3년 분포로 돌아간다는 가정이며, 2020년 이후 대두유–팜유 연동이 약해진 구조 변화(바이오연료 수요)가 있어 평균 회귀를 단정하지 않습니다.</p></div>
+        <div class="lens keynes" id="lens-k"><h3>케인스 — 기대·불확실성·시장 지배력이 만드는 이탈 폭</h3>
+      <p>단기 가격은 기대와 불확실성, 정책 수요, 소수 대형 사업자의 가격 결정력 때문에 기초가치에서 오래 벗어날 수 있다는 관점입니다.</p>
+      <div class="kv"><span>변동성 국면</span><span>최근 20일 24.2% / 1년 25% (연율) → 범위 폭 0.97배로 조정</span>
+      <span>조정 후 1개월</span><span>54.24 ~ 65.26</span>
+      <span>조정 후 3개월</span><span>52.34 ~ 77.60</span>
+      <span>투기 자금 포지션</span><span>관리 자금 순매수 -0.2%(미결제약정 대비) — 최근 5년 중 30백분위(2026-12-01)</span>
+      <span>시장 집중도</span><span>대두 수출 상위 4사 약 45% — 과점이지만 선물 가격은 거래소 전체가 정함</span></div>
+      <p class="note">과점의 힘은 CBOT 선물보다 원산지 프리미엄·basis·도착가(관세청 CIF − CBOT 잔차)에 먼저 나타납니다. 그래서 이 관점은 G2 범위 자체보다 도착가 층의 해석에 붙입니다.</p></div>
+      </div>
+    </div>
+
+    <div class="pane" data-pane="value"><h2 style="margin:0">가치 투자 렌즈</h2>
+      <p class="note">버핏·멍거·린치의 투자 원칙을 원자재 구매에 옮긴 점검표입니다. 원칙마다 지금 숫자를 하나씩 붙였습니다. 이 렌즈들은 경험칙이며 과거 성적을 검증한 예측 모델이 아닙니다.</p>
+      <div class="principles" id="principles"><div class="pr"><span class="who">워런 버핏</span><span class="q">가격은 지불하는 것, 가치는 얻는 것</span><span class="fig">+6.2%</span><p>지금 가격이 고전파 기초가치 중앙(54.94)에서 떨어진 거리입니다. 안전 마진의 원자재 판: 가격이 기초가치 구간 아래쪽(50.60)에 가까울수록 오른쪽 꼬리(급등)에 대한 여유가 큽니다.</p><span class="heur">경험칙 — 과거 성적 검증 전, 판단 보조용</span></div><div class="pr"><span class="who">찰리 멍거</span><span class="q">뒤집어 생각하라 — 무엇이 나를 망가뜨리는가</span><span class="fig">44.83 ~ 82.20</span><p>2010년 이후 60거래일 변화의 하위·상위 1%를 지금 가격에 적용한 극단 범위입니다. 기준선 P10~P90 밖에서 일이 벌어지는 조건:</p><ul><li>오름 쪽: 45Z 세액공제 시행 → 미국 바이오디젤 SBO 수요 증가 → 수출 여력 감소 → 국제가 상승</li><li>오름 쪽: 아르헨티나 수출세 인상 → 수출 채산성 악화 → 글로벌 공급 감소 → 국제가 상승</li><li>오름 쪽: ENSO 라니냐 → 남미 강우 부족 → 대두 감산 → 아르헨 압착 감소 → 수출 가용분 축소 → 국제가 상승</li><li>내림 쪽: 미·중 관세 에스컬레이션 → 중국의 미국산 수입 급감 → 미국 수출 여력 과잉 → 단기 하락</li><li>내림 쪽: CPO-SBO 스프레드 확대(&gt;$175/MT) → 팜유 대체 → SBO 수요 감소 → 하락 압력</li></ul><span class="heur">경험칙 — 과거 성적 검증 전, 판단 보조용</span></div><div class="pr"><span class="who">피터 린치</span><span class="q">무엇을 가졌는지 알라 — 경기순환주는 재고를 보라</span><span class="fig">재고율 8.87%</span><p>세계 대두유 재고사용비율 8.87%(2026-11 발표 기준, 역사 95백분위) · 가격은 5년 범위의 55백분위. 재고와 가격 위치가 엇갈림 — 사이클 위치를 단정하기 어려움.</p><span class="heur">경험칙 — 과거 성적 검증 전, 판단 보조용</span></div><div class="pr"><span class="who">능력 범위(버핏·멍거)</span><span class="q">아는 것과 모르는 것을 구분하라</span><span class="fig">측정 / 미측정</span><ul><li>측정: 정산가·대체유·원유·운임(BDI)·환율·재고율·해협 통과·경보 보도·투기 포지션</li><li>미측정: 식물성유지 탱커 운임(BCAA), 아시아 CFR basis 호가, 실시간 선박 위치 — 이 영역의 위험은 범위에 담기지 않습니다</li></ul><span class="heur">경험칙 — 과거 성적 검증 전, 판단 보조용</span></div></div>
+    </div>
+
+    <div class="pane" data-pane="routes"><h2 style="margin:0">해상 경로·경보</h2>
+      <p class="note">상황 목록: 평시 · 호르무즈 봉쇄·미국–이란 충돌 · 홍해·수에즈 차단(후티 공격) · 파나마 운하 통항 제한(가뭄) · 말라카해협 차질 · 대만해협 긴장(군사 훈련·통항 제한) — 아래는 현재 관측 상황(호르무즈 봉쇄·미국–이란 충돌) 기준.</p>
+      <div class="routes-grid">
+        <div class="mapbox"><svg id="routemap" viewBox="0 0 760 330" role="img" aria-label="한국향 해상 경로 모식도"><path d="M40,70C105,70 105,95 170,95C442.5,95 442.5,150 715,150" class="lane "></path><path d="M40,190C170,190 170,255 300,255C430,255 430,210 560,210C637.5,210 637.5,150 715,150" class="lane "></path><path d="M40,265C170,265 170,255 300,255C430,255 430,210 560,210C637.5,210 637.5,150 715,150" class="lane "></path><path d="M610,255C635,255 635,205 660,205C687.5,205 687.5,150 715,150" class="lane "></path><path d="M640,70C677.5,70 677.5,150 715,150" class="lane "></path><path d="M300,30C345,30 345,60 390,60C415,60 415,95 440,95C500,95 500,210 560,210C637.5,210 637.5,150 715,150" class="lane "></path><path d="M480,40C520,40 520,210 560,210" class="lane hit"></path><g class="node "><circle cx="40" cy="70" r="6"></circle><text x="50" y="74" text-anchor="start">미국 걸프</text></g><g class="node "><circle cx="40" cy="190" r="6"></circle><text x="50" y="194" text-anchor="start">브라질 산투스</text></g><g class="node "><circle cx="40" cy="265" r="6"></circle><text x="50" y="269" text-anchor="start">아르헨 로사리오</text></g><g class="node "><circle cx="300" cy="30" r="6"></circle><text x="310" y="34" text-anchor="start">흑해</text></g><g class="node "><circle cx="610" cy="255" r="6"></circle><text x="620" y="259" text-anchor="start">베트남</text></g><g class="node "><circle cx="640" cy="70" r="6"></circle><text x="650" y="74" text-anchor="start">중국</text></g><g class="node korea"><circle cx="715" cy="150" r="9"></circle><text x="715" y="174" text-anchor="middle">한국</text></g><g class="strait normal"><circle cx="170" cy="95" r="6"></circle><text x="180" y="99" text-anchor="start">파나마</text><text x="180" y="112" class="sub">-3.8%</text></g><g class="strait elevated"><circle cx="300" cy="255" r="6"></circle><text x="310" y="259" text-anchor="start">희망봉</text><text x="310" y="272" class="sub">+51.9%</text></g><g class="strait normal"><circle cx="390" cy="60" r="6"></circle><text x="400" y="64" text-anchor="start">수에즈</text><text x="400" y="77" class="sub">-13.9%</text></g><g class="strait disrupted"><circle cx="440" cy="95" r="6"></circle><text x="450" y="99" text-anchor="start">바브엘만데브</text><text x="450" y="112" class="sub">-51.8%</text></g><g class="strait disrupted"><circle cx="480" cy="40" r="6"></circle><text x="490" y="44" text-anchor="start">호르무즈</text><text x="490" y="57" class="sub">-99.2%</text></g><g class="strait normal"><circle cx="560" cy="210" r="6"></circle><text x="570" y="214" text-anchor="start">말라카</text><text x="570" y="227" class="sub">+6.1%</text></g><g class="strait normal"><circle cx="585" cy="290" r="6"></circle><text x="595" y="294" text-anchor="start">롬복</text><text x="595" y="307" class="sub">+7.7%</text></g><g class="strait normal"><circle cx="530" cy="270" r="6"></circle><text x="540" y="274" text-anchor="start">순다</text><text x="540" y="287" class="sub">+4.9%</text></g><g class="strait normal"><circle cx="660" cy="205" r="6"></circle><text x="670" y="209" text-anchor="start">대만해협</text><text x="670" y="222" class="sub">-21.4%</text></g><text x="548" y="160" class="tag" text-anchor="middle">간접: 탱커 수급·운임·보험료</text></svg></div>
+        <div class="side" id="scen-side"><h3>호르무즈 봉쇄·미국–이란 충돌 <span class="pill bad">현재 관측</span></h3><p class="eff">한국향 대두유 항로는 호르무즈를 지나지 않는다 — 물리적 우회·항해일 증가는 없음. 영향 경로는 비용·선복: 벙커유 가격, 전쟁 위험 할증 보험료, 원유 탱커 재배치로 인한 제품 탱커 수급 경색(선복 확보 지연은 미측정).</p><h3>영향 경로·예상 추가 항해일</h3><ul><li>한국향 대두유 항로의 물리적 우회 없음</li></ul><h3>과거 선례 — 탱커 통과 척수 변화(실측)</h3><ul><li><b>2019년 오만만 유조선 공격</b> (2019-05-12~2019-07-31): 호르무즈 +25.9% · 말라카 -0.7%</li><li><b>2025년 6월 이스라엘–이란 12일 전쟁</b> (2025-06-13~2025-06-30): 호르무즈 +0.8% · 말라카 +4.1%</li><li><b>2026년 호르무즈 통항 붕괴</b> (2026-03-01~2026-06-30): 호르무즈 -92.3% · 말라카 -15.7% · 희망봉 +33.6%</li></ul><h3>최근 14일 해사 경보 보도 12건</h3><ul><li><a href="https://news.google.com/rss/articles/CBMiUkFVX3lxTE9XbDBoRnZDdFF6SzdBMTBIcHkwVGdPREdyYk1fd3ZHbFVsbDFfNnJfNEdLamxZOTltN1hJOUo1b1FUd2l3QzdLZTlHLXNBOFBzQ3c?oc=5" target="_blank" rel="noopener">[UKMTO] UKMTO reports two tanker incidents near Oman; Iran says tanker hit mine - Digg</a> <span class="note">Digg</span></li><li><a href="https://news.google.com/rss/articles/CBMiiAFBVV95cUxObjg2ZWg0Q2gzOFJjcXlzaWxsS3NNUGtUTGY5b19NTWRIQW1IYzNFaUF4N1dBV3FONkVDN042UF9uUUo1dEdwdWhodVFjbVFHOWgwZzVlbHlkVEhPN2hUSGtZa2VNXzhRZVFvTmRDNktQQVdpVDNTZkI3UjhEX2tqb213ZnJIR19a?oc=5" target="_blank" rel="noopener">[UKMTO] UKMTO reports LNG carrier incident in Hormuz - LNG Prime</a> <span class="note">LNG Prime</span></li><li><a href="https://news.google.com/rss/articles/CBMixwFBVV95cUxPaUd0S0JMRTlqclZvRng5REVEbE9xbnBHYjJXM3dqNkpsdGpsRi1sWVgwYVFLN0pGQzNSb04wTGd5OGU3YmhiRGwyVEk5eVhSMjFTWnE1TU9lTUIyNS1Hc21RZkFIWEc3UXE3ZE10b1B6c05vNkwyUXVEX1ZVZWN3ZFRKQ0hFNGkzRVBpaF94cnk0bWZyUmRyYjYwTnVCMjBBWkJuc0VLTXkxRkFOY3FGQVlibWVXUWFVVkNKOTVlVlUyc2JmTzBZ0gHMAUFVX3lxTE1Zb0ZZS3o3WnpTTV9wX0FIYzhqc2xpMExoVERuVWxqQmJsSVVyRGd0dEo3ajgzZjc2MFVaeU01T2NKOUc2Z0FOckNPaHJCbDZMWi16UmxJTUtJSV9jdnN1QnZSQnhSajJKck1Zb0d3cjdoMkRpWVBSS0liMC1zek50ZHhaaVdGVF9xNy1FN1hkWW0ybjU3ak0xQUc5YmNtcEpDZzZDaHVZUnFaSmxkTEFjX0Y5N2dSLWZIZjhzcFE3cFg2MDY5UEpNM2g0Nw?oc=5" target="_blank" rel="noopener">[UKMTO] Two tankers struck in Strait of Hormuz, one catches fire: UKMTO - The Economic Times</a> <span class="note">The Economic Times</span></li></ul><p class="note">UKMTO·JMIC·MARAD 명의 보도를 뉴스 피드로 모은 것 — 보도 빈도이지 통항 차질의 측정은 아닙니다.</p></div>
+      </div>
+      <h2>해협 현재 상태 <span class="note" id="st-asof" style="font-weight:400">· PortWatch 2026-12-06 기준(주간 갱신, 4~7일 지연) · 최근 28일 vs 2019~2022 평시</span></h2>
+      <div class="straits" id="straits"><div class="st"><span class="k">호르무즈 <span class="pill bad">차질</span></span><span class="m">탱커 0.4척/일 · 평시 49</span><span class="m">-99.2%</span></div><div class="st"><span class="k">바브엘만데브 <span class="pill bad">차질</span></span><span class="m">탱커 8.7척/일 · 평시 18</span><span class="m">-51.8%</span></div><div class="st"><span class="k">대만해협 <span class="pill ok">평시</span></span><span class="m">탱커 47.2척/일 · 평시 60</span><span class="m">-21.4%</span></div><div class="st"><span class="k">대한해협 <span class="pill ok">평시</span></span><span class="m">탱커 52척/일 · 평시 66</span><span class="m">-21.3%</span></div><div class="st"><span class="k">수에즈 <span class="pill ok">평시</span></span><span class="m">탱커 14.6척/일 · 평시 17</span><span class="m">-13.9%</span></div><div class="st"><span class="k">파나마 <span class="pill ok">평시</span></span><span class="m">탱커 12.5척/일 · 평시 13</span><span class="m">-3.8%</span></div><div class="st"><span class="k">순다 <span class="pill ok">평시</span></span><span class="m">탱커 11.5척/일 · 평시 11</span><span class="m">+4.9%</span></div><div class="st"><span class="k">말라카 <span class="pill ok">평시</span></span><span class="m">탱커 74.3척/일 · 평시 70</span><span class="m">+6.1%</span></div><div class="st"><span class="k">롬복 <span class="pill ok">평시</span></span><span class="m">탱커 7.5척/일 · 평시 7</span><span class="m">+7.7%</span></div><div class="st"><span class="k">희망봉 <span class="pill warn">우회 유입</span></span><span class="m">탱커 16.7척/일 · 평시 11</span><span class="m">+51.9%</span></div></div>
+    </div>
+
+    <div class="pane"><h2>인과 지도</h2><p class="note">대화형 그래프(끌어서 배치)라 정적 사본에서는 뺐다. 서버 G2 화면에서 볼 수 있다.</p></div>
+
+    <div class="pane" data-pane="card"><h2 style="margin:0">성적표·방법</h2>
+      <p class="note" id="card-note">평가 기간 2010-01-01~2025-12-31(walk-forward). 이전에 따로 떼어 둔 2025년 하반기는 방식 선택 과정에서 이미 열람돼 본 평가에 넣었고, 방식을 고정한 2026-11-20부터 새 점검 구간(전향 락박스)을 쌓습니다. 80% 범위가 실제 값을 담은 비율이 80%에 가까울수록 정직한 범위입니다.</p>
+      <div class="tblwrap"><table id="card-tbl"><thead><tr><th>지평 · 방식</th><th>80% 범위 포함률</th><th>50% 범위 포함률</th><th>80% 범위 폭</th><th>중앙값 오차</th><th>점검 구간 80% 포함률</th></tr></thead><tbody><tr><td>1주 · B1 최근값</td><td><span class="pill bad">0.3%</span></td><td>0.3%</td><td>0.0%</td><td>2.62%</td><td><span class="pill mute">축적 중</span></td></tr><tr><td>1주 · B2 롤링 경험 분위(250일)</td><td><span class="pill ok">77.8%</span></td><td>49.5%</td><td>8.2%</td><td>2.65%</td><td><span class="pill mute">축적 중</span></td></tr><tr><td>1주 · B3 계절 naive</td><td><span class="pill bad">62.2%</span></td><td>35.5%</td><td>8.2%</td><td>3.71%</td><td><span class="pill mute">축적 중</span></td></tr><tr><td>1주 · B4a′ EWMA 지평별 λ(적용)</td><td><span class="pill ok">79.0%</span></td><td>49.6%</td><td>8.3%</td><td>2.62%</td><td><span class="pill mute">축적 중</span></td></tr><tr><td>1개월 · B1 최근값</td><td><span class="pill bad">0.1%</span></td><td>0.1%</td><td>0.0%</td><td>5.31%</td><td><span class="pill mute">축적 중</span></td></tr><tr><td>1개월 · B2 롤링 경험 분위(250일)</td><td><span class="pill warn">74.5%</span></td><td>45.2%</td><td>16.3%</td><td>5.45%</td><td><span class="pill mute">축적 중</span></td></tr><tr><td>1개월 · B3 계절 naive</td><td><span class="pill bad">59.2%</span></td><td>35.4%</td><td>16.3%</td><td>7.52%</td><td><span class="pill mute">축적 중</span></td></tr><tr><td>1개월 · B4a′ EWMA 지평별 λ(적용)</td><td><span class="pill ok">79.8%</span></td><td>49.1%</td><td>16.7%</td><td>5.31%</td><td><span class="pill mute">축적 중</span></td></tr><tr><td>3개월 · B1 최근값</td><td><span class="pill bad">0.1%</span></td><td>0.1%</td><td>0.0%</td><td>9.36%</td><td><span class="pill mute">축적 중</span></td></tr><tr><td>3개월 · B2 롤링 경험 분위(250일)</td><td><span class="pill bad">64.1%</span></td><td>37.6%</td><td>26.8%</td><td>10.12%</td><td><span class="pill mute">축적 중</span></td></tr><tr><td>3개월 · B3 계절 naive</td><td><span class="pill bad">53.1%</span></td><td>31.3%</td><td>26.8%</td><td>13.19%</td><td><span class="pill mute">축적 중</span></td></tr><tr><td>3개월 · B4a′ EWMA 지평별 λ(적용)</td><td><span class="pill ok">77.0%</span></td><td>48.7%</td><td>28.9%</td><td>9.36%</td><td><span class="pill mute">축적 중</span></td></tr></tbody></table></div>
+      <div class="method" id="method"><h3 style="margin-top:6px">산출 방법·한계</h3><ul class="note" style="display:grid;gap:6px;padding-left:18px">
+      <li>참고 범위(B4a′): 중심은 지금 정산가에 두고(과거 추세를 싣지 않음), 폭은 최근 변동성(EWMA — 1·5일 감쇠 0.94, 20·60일 0.97) × √기간 × 정규 분위로 정합니다. 굵은 막대는 P25~P75(가운데 50% 참고 범위), 옅은 막대는 P10~P90(80% 참고 범위)입니다. 둘 다 오늘 계산한 앞으로의 참고 범위이며 과거 가격 구간이 아닙니다. 미래를 추정하는 모델이 아닙니다.</li>
+      <li>바꾼 이유: 이전 방식(최근 250구간 경험 분위)은 3개월 80% 범위 적중률이 63.5%로 목표(80%)에 크게 못 미쳤고, 같은 비교에서 이 방식은 76.8%였습니다(2012~2025 walk-forward). 급등 국면(2020·2025 하반기·2026)에서는 어느 방식이든 위쪽 이탈이 많아, 이 위험은 사건 정보와 함께 봐야 합니다.</li>
+      <li>숨 쉬는 폭: 최근 20일 변동성 ÷ 1년 변동성에 비례한 시각 효과일 뿐 범위 숫자를 바꾸지 않습니다.</li>
+      <li>두 관점·가치 렌즈: 상대가격 분포·변동성 비율·재고율에서 계산한 참고값이며 백테스트 전입니다. 범위 숫자는 기준선 그대로입니다.</li>
+      <li>구매 영향(도착원가 참고 범위): (선물 + 관세청 실측 잔차) × 원/달러 × (1 + 원산지 관세) + 직접 입력 비용. 잔차는 basis·운임·보험이 섞인 측정값이며 선물 변동을 일부 상쇄하는 관계(월별 회귀)를 반영합니다. 환율은 일별 시세와 최근 변동성을 씁니다. 부가세·항만·내륙 운송·LC·정제비는 직접 입력 칸으로 넣습니다.</li>
+      <li>G2(이 화면)는 범위와 상태를 서술하고, 구매 방식·시점 비교와 비용 비중 기준가는 G3 미리보기로 분리했습니다(선호와 행동 비교가 들어가는 판단 보조이기 때문).</li>
+      <li>표시하지 않는 것: 상승 확률, 특정 가격을 넘을 확률, 구매·보류 권고.</li></ul></div>
+    </div>
+  </section>
+
+  <section class="trust" aria-label="신뢰 장치">
+    <div><b>분석과 실행 분리</b>이 화면은 계약·발주·헤지를 바꾸지 않습니다. 결정은 담당자 승인 절차에서 합니다.</div>
+    <div><b>발표 전 정보 차단</b>모든 입력은 실제 공개 시점 이후에만 씁니다.</div>
+    <div><b>성적 공개</b>범위 옆에 과거 적중률을 항상 붙이고, 못 맞힌 기간도 보여 줍니다.</div>
+    <div><b>출처 연결</b>사건·경보는 원문 링크를, 인과 사슬은 근거 문헌을 따라갈 수 있습니다.</div>
+  </section>
+
+  <footer class="hitl">이 화면은 참고용 미리보기입니다. 여기 나온 범위로 자동 실행되는 주문은 없습니다. 생성 <span id="gen">2026-12-10 21:54 UTC</span></footer>
+</div>
+
+</body></html>
