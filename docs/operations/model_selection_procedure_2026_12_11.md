@@ -3,7 +3,20 @@
 > 승인자 지시(2026-12-10, 역할 중복 의견 7): 지정한 모델 목록(Opus 5.5 · Sonnet 5.5 · gpt-6.2-sol · gpt-6-luna)을 적용하되, 에이전트·스킬별로 SWE 등 벤치마크 점수로 고른다.
 > 자동 교체는 하지 않는다. 매월 점검이 후보만 보고하고, 교체는 최종 결정자 승인 후 한 번에 바꾼다.
 
-## 1. 기준 벤치마크와 오늘 점수
+## 0. 1차 기준 — 승인자 지정 리더보드 4곳 (2026-12-11 지시, 12-12 반영)
+
+| 리더보드 | 주소 | 2026-12-12 판독 |
+|---|---|---|
+| Open LLM Leaderboard | https://huggingface.co/spaces/open-llm-leaderboard/open_llm_leaderboard | 2024년 공개 가중치 모델 보관 상태 — 지정 모델 없음 |
+| LiveBench | https://livebench.ai/ | 표를 스크립트로 그려 본문 판독 불가 |
+| Aider polyglot | https://aider.chat/docs/leaderboards/ | 최신 기록 2025-08 — 지정 모델 없음 |
+| BigCode Models | https://huggingface.co/spaces/bigcode/bigcode-models-leaderboard | 공개 가중치 코드 모델 위주 — 지정 모델 없음 |
+
+4곳 모두 현재 지정 모델을 싣지 않는다. 이 경우 아래 2차 벤치마크와 **고정 과제 시험**(`docs/operations/model_eval_2026_12/`)으로 판단한다.
+1차 시험(2026-12-12)에서는 Opus 5.5·Sonnet 5.5·gpt-6.2-sol이 모두 39/39로 구분되지 않았다. 그래서 교체 근거가 없고, 현행 배정을 유지한다(`results_round1.md`).
+매월 점검은 4곳을 1차, 아래 2곳을 2차로 읽는다.
+
+## 1. 2차(보조) 기준 벤치마크와 오늘 점수
 
 | 벤치마크 | 주소 | 무엇을 재나 | 판독 |
 |---|---|---|---|
