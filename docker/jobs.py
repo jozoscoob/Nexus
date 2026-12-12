@@ -17,7 +17,8 @@ PY = sys.executable
 # 2026-11-19: Actions 정지(09-29~)로 Actions 전용이던 geointel·shipping 수집을 로컬로 이관 +
 #   portwatch(IMF 해협 통과 척수 — AISstream 해협 집계 대체) 신규. Perplexity 경로는 2026-12-11 전면 제거.
 CONNECTORS = ["economic", "climate", "gpr", "wasde", "production", "commodity", "customs", "cot",
-              "geointel", "shipping", "portwatch", "maritime_alerts", "acled", "agtransport"]
+              "geointel", "shipping", "portwatch", "maritime_alerts", "acled", "agtransport",
+              "ais"]   # 2026-12-12: 해협 위험 복합 지수(수신기 일별 파일 기반) 수집 목록 복귀
 MANUAL_PARSERS = ["ingest_te_xlsx", "normalize_te_units", "ingest_wasde_xlsx", "ingest_psd_data", "ingest_gats_data",
                   "ingest_ice_volumes", "ingest_nasa_power_xlsx", "ingest_customs_gw_uploads",
                   "ingest_fx_brl_usd_xlsx", "ingest_enso_oni_xlsx"]
@@ -162,6 +163,7 @@ def run_job(name: str) -> tuple[int, dict]:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     log_path = LOG_DIR / f"{name}_{time.strftime('%Y%m%d_%H%M%S')}.log"
     results = []
+    started_at = time.strftime("%Y-%m-%dT%H:%M:%S")      # 실제 시작 시각(메일 시작 시각 표기용 — 2026-12-12)
     with log_path.open("w", encoding="utf-8") as log:
         for argv in steps:
             t0 = time.time()
@@ -175,7 +177,7 @@ def run_job(name: str) -> tuple[int, dict]:
     failed = [r["step"] for r in results if r["returncode"] != 0]
     status = 500 if failed and stop_on_fail else 200
     body = {"job": name, "failed": failed, "log": str(log_path), "steps": results,
-            "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            "started_at": started_at, "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     if name.startswith("collect"):
         body["total_failures"] = _total_failures()   # C9: 전량 실패 커넥터(종료 코드 0이어도) — 상태·메일 노출용
     # 실행 결과를 로그 옆 JSON으로 남김 — 실행 보고서(run_report)가 단계별 성패·소요 시간을 읽음

@@ -34,7 +34,18 @@ CFG = yaml.safe_load((ROOT / "config" / "codex_data_access.yaml").read_text(enco
 
 SUMMARY_ASOF_FIELDS = ("event_time", "period_end", "release_time", "available_at", "source_vintage")
 IDENTITY_AXES = ("region_code", "country_code", "hs_code", "lead_days", "valid_date")
-MART_EXCLUDED = ("climate_forecast",)   # build_feature_mart.EXCLUDE_PREFIXES와 동일 — 마트 미투입 층
+def _mart_excluded() -> tuple[str, ...]:
+    """마트 미투입 층 — build_feature_mart.EXCLUDE_PREFIXES를 그대로 읽는다(2026-12-12: 사본이 낡아
+    AgTransport·TE 정규화 사본을 마트 투입으로 잘못 표기). 모듈을 가져오지 않고 소스에서 값만 읽음."""
+    import ast
+    src = (ROOT / "src" / "features" / "build_feature_mart.py").read_text(encoding="utf-8")
+    for node in ast.parse(src).body:
+        if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == "EXCLUDE_PREFIXES":
+            return tuple(ast.literal_eval(node.value))
+    raise RuntimeError("[오류] build_feature_mart.EXCLUDE_PREFIXES를 찾지 못함 — 마트 제외 표기를 만들 수 없음")
+
+
+MART_EXCLUDED = _mart_excluded()
 # A4(Codex 2026-12-07): indicator_code가 없는 넓은 형식 파일의 중복 키 — 정의 근거는
 # config/codex_known_source_traits.yaml wide_file_dup_keys. 존재하는 열만 키로 씀.
 WIDE_DUP_KEYS = {"customs_import": ("price_date", "hsCode", "hsCd", "country_code", "source_name")}

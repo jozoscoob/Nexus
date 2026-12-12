@@ -108,3 +108,8 @@ reports/ops/codex_proposals_*
 data/shadow/
 # GAIN 수집 상태(해시 캐시·카탈로그) — 서버·PC별 로컬 상태, 재생성 가능
 data/raw/USDA/FAS/GAIN/.fetch_state/
+# 커넥터 주기 캐시(FAOSTAT 주 1회 벌크 등) — 재생성 가능
+data/cache/
+# 변경 보고 원장·잠금 — 서버 실행 상태(2026-12-12)
+reports/ops/change_log_reported.json
+reports/ops/change_log_reported.json.lock

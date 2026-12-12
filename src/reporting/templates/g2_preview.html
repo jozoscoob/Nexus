@@ -421,9 +421,18 @@ const D = /*__G2_DATA__*/null;
     const usd = v => v * K * vol, now = usd(last.v);
     const T = tariffOf(), tr = (T.rate || 0) / 100, fix = Math.max(0, +$("#q-fix").value || 0), H = L && L.h[String(st.h)];
     if (H) {   // 도착원가 참고 범위(원/톤) = (선물 + 잔차) × 환율 × (1+관세) + 기타 비용
-      const per = H.krw.map(v => v * (1 + tr) + fix), tot = v => st.cur === "krw" ? (v * vol / 1e8).toFixed(2) + "억 원" : "$" + Math.round(v * vol / (fx || 1)).toLocaleString("ko-KR");
-      const cells = [["낮은 쪽(P10)", per[0]], ["중앙(P50)", per[2]], ["높은 쪽(P90)", per[4]]];
-      $("#cost").innerHTML = cells.map(([lab, v]) => `<div><span class="lab">${lab}</span><span class="val">${tot(v)}</span><span class="sub">톤당 ${Math.round(v).toLocaleString("ko-KR")}원</span></div>`).join("");
+      // 2026-12-12: 달러 표시는 달러 분위수(H.usd)로 — 원화 분위수를 현재 환율로 나누면 미래 환율 변동이 달러 범위에 섞임.
+      //   선택 통화의 분위수가 없거나, 원화 기타 비용을 달러로 바꿀 환율이 없으면 금액 대신 '산출 불가'를 표시(조용한 누락 금지)
+      const ok5 = a => Array.isArray(a) && a.length >= 5 && a.every(Number.isFinite);
+      const okFx = Number.isFinite(fx) && fx > 0;
+      const per = ok5(H.krw) ? H.krw.map(v => v * (1 + tr) + fix) : null;
+      const perUsd = ok5(H.usd) && (fix === 0 || okFx) ? H.usd.map(v => v * (1 + tr) + (fix ? fix / fx : 0)) : null;
+      const NA = "산출 불가";
+      const tot = i => st.cur === "krw" ? (per ? (per[i] * vol / 1e8).toFixed(2) + "억 원" : NA) : (perUsd ? "$" + Math.round(perUsd[i] * vol).toLocaleString("ko-KR") : NA);
+      const sub = i => st.cur === "krw" ? (per ? "톤당 " + Math.round(per[i]).toLocaleString("ko-KR") + "원" : "원화 분위수 없음")
+        : (perUsd ? "톤당 $" + Math.round(perUsd[i]).toLocaleString("ko-KR") + "(환율 변동 제외)" : (ok5(H.usd) ? "기타 비용을 달러로 바꿀 환율 없음" : "달러 분위수 없음"));
+      const cells = [["낮은 쪽(P10)", 0], ["중앙(P50)", 2], ["높은 쪽(P90)", 4]];
+      $("#cost").innerHTML = cells.map(([lab, i]) => `<div><span class="lab">${lab}</span><span class="val">${tot(i)}</span><span class="sub">${sub(i)}</span></div>`).join("");
       const R = L.residual;
       $("#layers").innerHTML = `<thead><tr><th>층</th><th>지금</th><th>${HL[st.h]} 뒤 P10~P90</th><th>근거</th></tr></thead><tbody>
         <tr><td>선물(CBOT 정산가)</td><td>$${L.futures_usd_mt.toLocaleString("ko-KR")}/t</td><td>$${Math.round(b.p10 * K)}~${Math.round(b.p90 * K)}/t</td><td><span class="tag m">측정</span> 정산가 <span class="tag a">가정</span> B4a′ 범위</td></tr>

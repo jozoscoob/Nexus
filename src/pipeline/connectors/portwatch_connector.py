@@ -77,9 +77,15 @@ def fetch_portwatch(start: str) -> pd.DataFrame:
     offset = 0
     while True:
         body = _get({"where": where, "outFields": "date,portid," + ",".join(FIELDS),
-                     "orderByFields": "date ASC", "resultOffset": offset,
+                     "orderByFields": "date ASC,portid ASC", "resultOffset": offset,
                      "resultRecordCount": PAGE_SIZE, "f": "json"})
-        feats = body.get("features", [])
+        feats = body.get("features") if isinstance(body, dict) else None
+        if not isinstance(feats, list) or (not feats and body.get("exceededTransferLimit")):
+            raise ValueError(f"Invalid PortWatch page at offset {offset}")
+        if not all(isinstance(f, dict) and isinstance(f.get("attributes"), dict)
+                   and f["attributes"].get("date") is not None and f["attributes"].get("portid")
+                   for f in feats):
+            raise ValueError(f"Invalid PortWatch feature at offset {offset}")   # 항목 형식도 검증(Codex 12-12)
         rows += [f["attributes"] for f in feats]
         time.sleep(PAGE_PAUSE_S)
         if len(feats) < PAGE_SIZE and not body.get("exceededTransferLimit"):
@@ -111,7 +117,7 @@ def to_long(raw: pd.DataFrame) -> pd.DataFrame:
 def run() -> None:
     start_year = int(os.environ.get("HISTORICAL_START_YEAR", "2019"))  # 원천 시작 2019-01-01
     try:
-        raw = track("IMF PortWatch", fetch_portwatch(f"{max(start_year, 2019)}-01-01"))
+        raw = fetch_portwatch(f"{max(start_year, 2019)}-01-01")
     except RuntimeError as e:
         # 2026-11-24 확인: IMF가 Daily_Chokepoints_Data를 비공개 전환(질의 499 Token Required·항목 403).
         # 코드 결함이 아닌 원천 접근 변경 — 기존 parquet 유지, 경고로 요약 메일에 노출(실패로 매일 빨간불 방지).
@@ -124,12 +130,29 @@ def run() -> None:
             record("IMF PortWatch", error="ArcGIS 서버 측 오류")
             return
         raise
+    except ValueError as e:
+        record("IMF PortWatch", error=str(e))
+        raise
     if raw.empty:
+        record("IMF PortWatch")
         raise SystemExit("[오류] PortWatch 응답 0건 — 엔드포인트·네트워크 확인 필요")
-    df = attach_asof(to_long(raw), source="IMF_PORTWATCH")
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    try:
+        usable = to_long(raw)
+    except (TypeError, ValueError) as e:
+        record("IMF PortWatch", error=str(e))
+        raise
+    if usable.empty:
+        record("IMF PortWatch")
+        raise SystemExit("PortWatch response has no usable observations")
     out = f"{OUTPUT_DIR}/portwatch_chokepoints_{date.today():%Y%m%d}.parquet"
-    df.to_parquet(out, index=False)
+    try:                                                      # as-of 부여·저장까지 끝나야 성공(Codex 12-12)
+        df = attach_asof(usable, source="IMF_PORTWATCH")
+        os.makedirs(OUTPUT_DIR, exist_ok=True)
+        df.to_parquet(out, index=False)
+    except Exception as e:
+        record("IMF PortWatch", error=f"저장 실패: {type(e).__name__}: {str(e)[:120]}")
+        raise
+    track("IMF PortWatch", df)
     print(f"[완료] PortWatch 해협 {df['indicator_code'].nunique()}지표 · {len(df)}건 → {out} "
           f"(최신 {df['price_date'].max():%Y-%m-%d} — 원천 지연 약 4~7일)")
 

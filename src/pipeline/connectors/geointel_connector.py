@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import math
 import os
+import time
 from datetime import date
 
 import httpx
@@ -47,6 +48,8 @@ OUTPUT_DIR = "data/raw"
 USGS_EQ_URL  = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson"
 NOAA_URL     = "https://api.weather.gov/alerts/active"
 GDELT_URL    = "https://api.gdeltproject.org/api/v2/doc/doc"
+GDELT_NONJSON_RETRY_S = 10       # 비JSON 응답 재요청 전 대기(초)
+_GDELT_THROTTLE_MARKS = ("limit requests", "rate limit", "too many requests", "please limit", "slow down")
 FIRMS_BASE   = "https://firms.modaps.eosdis.nasa.gov/api/country/csv"   # 2026-12-01부터 미사용(400)
 FIRMS_AREA   = "https://firms.modaps.eosdis.nasa.gov/api/area/csv"
 
@@ -244,6 +247,7 @@ def fetch_gdelt_sbo_events() -> pd.DataFrame:
     #   최대 3회 재시도(10→20s 백오프, 매 시도 새 커넥션).
     rows = []
     query_counts: list[tuple[str, int]] = []
+    timeouts = 0
     for i, query in enumerate(GDELT_QUERIES):
         params = {
             "query": query, "mode": "artlist",
@@ -260,16 +264,47 @@ def fetch_gdelt_sbo_events() -> pd.DataFrame:
             if "limit requests" in r.text[:200].lower():   # 200 응답에 요청 제한 안내문만 오는 경우(ValueError로 보이던 것)
                 print(f"[경고] GDELT '{query[:30]}' 요청 제한 안내문 응답 — 나머지 쿼리 중단(서버 주소 요청 제한)")
                 break
-            body = r.json()
+            try:
+                body = r.json()
+            except ValueError:
+                # 2026-12-12: 200 응답에 JSON 대신 안내문·빈 본문 — 한 번만 간격을 두고 다시 받는다(일시적 빈 응답 대비).
+                #   다시 받아도 비JSON이고 **요청 제한 표지**가 있을 때만 '요청 제한'으로 보고 나머지를 중단한다.
+                #   표지가 없으면 이 쿼리만 실패로 두고 다음 쿼리로 넘어간다(Codex 12-12 2차 검토).
+                time.sleep(GDELT_NONJSON_RETRY_S)
+                r = limited_get(GDELT_URL, params=params, label=f"GDELT '{query[:30]}' 재요청")
+                if r.status_code == 429:                       # 상태 코드는 본문 판독 전에 본다
+                    print(f"[경고] GDELT '{query[:30]}' 재요청 429 — 나머지 쿼리 중단(요청 제한)")
+                    break
+                r.raise_for_status()
+                try:
+                    body = r.json()
+                except ValueError:
+                    head = r.text[:200].strip()
+                    if r.status_code == 429 or any(k in head.lower() for k in _GDELT_THROTTLE_MARKS):
+                        print(f"[경고] GDELT '{query[:30]}' 요청 제한 응답({head[:60]!r}) — 나머지 쿼리 중단")
+                        break
+                    raise ValueError(f"GDELT 비JSON 응답(제한 표지 없음, 본문 {len(head)}자)") from None  # 본문 미기재 — 메일 분류 오인 방지
             articles = body.get("articles") if isinstance(body, dict) else None
             if not isinstance(articles, list):
                 raise ValueError("GDELT articles 형식 오류")
             query_counts.append((query[:40], len(articles)))
+            timeouts = 0                                # 연속 횟수만 센다(Codex 12-12 검토)
         except CircuitOpen as e:
             print(e)
             break
         except (httpx.HTTPStatusError, httpx.RequestError, ValueError) as e:
-            print(f"[경고] GDELT '{query[:30]}' 재시도 후 실패: {type(e).__name__}")
+            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 429:
+                print(f"[경고] GDELT '{query[:30]}' 429 — 나머지 쿼리 중단(요청 제한)")
+                break
+            reason = str(e)[:90] if isinstance(e, ValueError) else type(e).__name__   # 비JSON 사유를 로그에 그대로
+            print(f"[경고] GDELT '{query[:30]}' 재시도 후 실패: {reason}")
+            if not isinstance(e, httpx.TimeoutException):
+                timeouts = 0
+            else:
+                timeouts += 1
+                if timeouts >= 2:                       # 연속 시간 초과 — 같은 시간대 나머지도 막힘
+                    print("[경고] GDELT 시간 초과 2회 — 나머지 쿼리 중단")
+                    break
     if len(query_counts) != len(GDELT_QUERIES):
         print(f"[경고] GDELT 응답 확인 {len(query_counts)}/{len(GDELT_QUERIES)}개 — 일 합산 보류")
         return pd.DataFrame()
@@ -322,7 +357,11 @@ def fetch_nasa_firms_fires() -> pd.DataFrame:
         except RuntimeError:
             print(f"[경고] NASA FIRMS {country} 호출 실패")
     print(f"[정보] NASA FIRMS 응답 확인 {confirmed}/{len(countries)}개 국가")
-    return _confirmed_frame(rows) if confirmed == len(countries) else _to_df(rows)
+    if confirmed == len(countries):
+        return _confirmed_frame(rows)
+    frame = _to_df(rows)
+    frame.attrs["source_error"] = f"Verified {confirmed}/{len(countries)} country responses"
+    return frame
 
 
 def _compute_composite(frames: list[pd.DataFrame]) -> list[dict]:
@@ -373,7 +412,13 @@ def run() -> None:
         (fetch_nasa_firms_fires,    "NASA FIRMS"),
     ]:
         try:
-            df = track(label, fetcher(), optional=fetcher is fetch_nasa_firms_fires)
+            df = fetcher()
+            if df.attrs.get("not_configured"):
+                record(label, optional=True)
+            elif error := df.attrs.get("source_error"):
+                record(label, rows=len(df), error=error)
+            else:
+                track(label, df)
             frames.append(df)
         except Exception as e:
             print(f"[경고] {label} 수집 실패: {e}")

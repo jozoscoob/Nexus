@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from datetime import date, timedelta
@@ -26,7 +27,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
-from src.pipeline.run_status import report_sources, track  # noqa: E402
+from src.pipeline.run_status import record, report_sources, track  # noqa: E402
 from src.pipeline.http_limits import CircuitOpen, limited_get  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
@@ -45,7 +46,6 @@ ORIGIN_COORDS = {
 }
 
 NASS_BASE    = "https://quickstats.nass.usda.gov/api/api_GET/"
-FAOSTAT_BASE = "https://fenixservices.fao.org/faostat/api/v1/en/data/QCL"
 INDEC_API    = "https://apis.datos.gob.ar/series/api/series/"
 NASA_POWER   = "https://power.larc.nasa.gov/api/temporal/monthly/point"
 
@@ -56,8 +56,11 @@ def _get(url: str, params: dict | None = None, max_retries: int = 4) -> httpx.Re
         r = limited_get(url, params=params or {})
         r.raise_for_status()
         return r
-    except (httpx.HTTPStatusError, httpx.RequestError, CircuitOpen) as e:
-        raise RuntimeError(f"[오류] API 호출 실패 ({url.split('?')[0]}): {e}") from e
+    except httpx.HTTPStatusError as e:
+        # 오류 문구에 요청 URL(쿼리의 키 포함)이 들어가므로 상태 코드만 남긴다(Codex 12-12 검토)
+        raise RuntimeError(f"[오류] API 호출 실패 ({url.split('?')[0]}): HTTP {e.response.status_code}") from None
+    except (httpx.RequestError, CircuitOpen) as e:
+        raise RuntimeError(f"[오류] API 호출 실패 ({url.split('?')[0]}): {type(e).__name__}") from None
 
 
 def fetch_usda_nass_soybeans(year: int | None = None) -> pd.DataFrame:
@@ -124,49 +127,177 @@ def fetch_usda_nass_soybeans(year: int | None = None) -> pd.DataFrame:
         return pd.DataFrame()
 
 
-def fetch_faostat_soybeans(year_start: int = 2017) -> pd.DataFrame:
-    """FAOSTAT — 국가별 대두 생산량 시계열 (공개, 키 불필요). AgML-CY-Bench 벤치마크 데이터소스."""
-    try:
-        r = _get(FAOSTAT_BASE, {
-            "item": "2555",       # Soybeans
-            "element": "5510",   # Production (tonnes)
-            "year": ",".join(str(y) for y in range(year_start, date.today().year + 1)),
-            "area": "9,21,32,138,231",  # Argentina, Brazil, China, Paraguay, USA
-            "outputType": "csv",
-        })
-        # FAOSTAT CSV 파싱
-        from io import StringIO
-        df_raw = pd.read_csv(StringIO(r.text))
-        df_raw.columns = [c.strip() for c in df_raw.columns]
-        # A-172: 국가 축을 코드에 반영 — 구 단일 코드는 동일 연도에 5개국 값이 충돌
-        _AREA_SUFFIX = {"Argentina": "AR", "Brazil": "BR", "China": "CN",
-                        "China, mainland": "CN", "Paraguay": "PY",
-                        "United States of America": "US"}
-        rows = []
-        for _, row in df_raw.iterrows():
-            try:
-                area = str(row.get("Area", ""))
-                suffix = _AREA_SUFFIX.get(
-                    area, "".join(ch for ch in area.upper() if ch.isalpha())[:3] or "UNK")
-                rows.append({
-                    "price_date": f"{int(row['Year'])}-10-01",
-                    "source_name": "FAOSTAT",
-                    "indicator_code": f"SOYBEAN_PROD_TONNE_{suffix}",
-                    "country": area,
-                    "value": float(str(row.get("Value", "0")).replace(",", "")),
-                    "unit": "Tonnes",
-                })
-            except (ValueError, KeyError):
-                continue
-        if not rows:
-            return pd.DataFrame()
-        df = pd.DataFrame(rows)
-        df["price_date"] = pd.to_datetime(df["price_date"])
-        df["ingested_at"] = pd.Timestamp.utcnow()
-        return df.dropna(subset=["value"])
-    except Exception as e:
-        print(f"[경고] FAOSTAT 수집 실패: {e}")
+# 2026-12-12: USDA NASS 주간 작황 진척(PROGRESS)·작황 등급(CONDITION) — 미국 전국, 4~11월 매주 월요일 16:00 ET 발표.
+#   저장·신선도 표기 전용(승인자 지시: G1 점수 미투입) → 별도 파일 nass_crop_progress_*.parquet로 쓰고
+#   피처 마트는 파일 접두사로 제외한다(build_feature_mart.EXCLUDE_PREFIXES).
+NASS_WEEKLY_STATS = {"PROGRESS": "NASS_SOY_PROGRESS", "CONDITION": "NASS_SOY_COND"}
+
+
+def fetch_usda_nass_crop_progress(year: int | None = None) -> pd.DataFrame:
+    """미국 대두 주간 작황 진척률(파종·출현·개화·착협·낙엽·수확 %)과 작황 등급 분포(매우 나쁨~매우 좋음 %)."""
+    api_key = os.environ.get("USDA_NASS_QUICKSTATS_API_KEY", "") or os.environ.get("USDA_API_KEY", "")
+    if not api_key:
+        print("[경고] NASS 작황 진척·등급: USDA_NASS_QUICKSTATS_API_KEY / USDA_API_KEY 미등록 — 건너뜀")
         return pd.DataFrame()
+    start_year = year or int(os.environ.get("HISTORICAL_START_YEAR", "2010"))
+    rows = []
+    for stat, prefix in NASS_WEEKLY_STATS.items():
+        r = _get(NASS_BASE, {"key": api_key, "commodity_desc": "SOYBEANS", "statisticcat_desc": stat,
+                             "agg_level_desc": "NATIONAL", "freq_desc": "WEEKLY", "source_desc": "SURVEY",
+                             "year__GE": start_year, "format": "JSON"})
+        body = r.json()
+        if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+            raise ValueError(f"NASS {stat} 응답에 data 목록 없음")  # 한쪽만 빈 부분 저장 방지(Codex 12-12 4차)
+        before = len(rows)
+        for it in body["data"]:
+            unit = str(it.get("unit_desc", ""))            # 'PCT PLANTED' · 'PCT GOOD' …
+            if not unit.startswith("PCT ") or not it.get("week_ending"):
+                continue
+            try:
+                value = float(str(it["Value"]).replace(",", ""))
+            except (ValueError, KeyError):
+                continue                                    # '(D)'·'(NA)' 비공개·미집계
+            week = pd.to_datetime(it["week_ending"], errors="coerce")   # 행마다 해석해 그대로 저장(재해석 없음)
+            if not math.isfinite(value) or pd.isna(week):
+                continue                                    # 날짜·값이 유효한 행만 '사용 가능'으로 셈
+            rows.append({"price_date": week, "source_name": "USDA_NASS_WEEKLY",
+                         "indicator_code": f"{prefix}_{unit[4:].replace(' ', '_')}",
+                         "country": "US", "region": "US", "value": value, "unit": "pct"})
+        if len(rows) == before:                             # 한 통계만 비면 부분 저장이 됨 — 전체 실패로 처리
+            raise ValueError(f"NASS {stat} 사용 가능한 행 없음")
+    if not rows:
+        return pd.DataFrame()
+    df = pd.DataFrame(rows)
+    df["price_date"] = pd.to_datetime(df["price_date"])                # 이미 Timestamp — 형식 추론 없음
+    df["ingested_at"] = pd.Timestamp.utcnow()
+    return df.drop_duplicates(["price_date", "indicator_code"], keep="last")
+
+
+# 2026-12-12: FAOSTAT API(fenixservices)는 9회 연속 521(최근 성공 기록 없음) — 연간 자료를 매일 부를 이유도 없다.
+#   주 1회 벌크 파일(bulks-faostat, 키 불필요·약 34MB)을 받아 대두 생산 5개국만 캐시에 남기고, 그 사이 날은 캐시를 쓴다.
+FAOSTAT_BULK = ("https://bulks-faostat.fao.org/production/"
+                "Production_Crops_Livestock_E_All_Data_(Normalized).zip")
+FAOSTAT_CACHE = _Path(os.environ.get("NEXUS_CACHE_ROOT", "data/cache")) / "faostat_soybean_production.parquet"
+FAOSTAT_REFRESH_DAYS = 7
+FAOSTAT_CACHE_FROM = 2010   # 캐시는 이 해부터 전체 보관, 호출별 year_start로 거름
+_FAO_AREA_SUFFIX = {"Argentina": "AR", "Brazil": "BR", "China, mainland": "CN", "Paraguay": "PY",
+                    "United States of America": "US"}
+_FAO_SOYBEAN_ITEM = 236          # QCL 'Soya beans'(구 API 인자 2555는 식품수급표 코드)
+_FAO_PRODUCTION_ELEMENT = 5510   # Production (t)
+
+
+def _faostat_from_bulk(year_start: int) -> pd.DataFrame:
+    """벌크 zip → 대두 생산(5개국, year_start~) 행. 실패는 예외로 올린다."""
+    import io
+    import zipfile
+    with httpx.Client(timeout=httpx.Timeout(30.0, read=180.0), follow_redirects=True) as c:
+        r = c.get(FAOSTAT_BULK)
+        r.raise_for_status()
+    zf = zipfile.ZipFile(io.BytesIO(r.content))
+    name = next(n for n in zf.namelist() if n.endswith("(Normalized).csv"))
+    keep = []
+    with zf.open(name) as fh:
+        for chunk in pd.read_csv(fh, encoding="latin-1", chunksize=200_000,
+                                 usecols=["Area", "Item Code", "Element Code", "Year", "Unit", "Value"]):
+            m = ((chunk["Item Code"] == _FAO_SOYBEAN_ITEM) & (chunk["Element Code"] == _FAO_PRODUCTION_ELEMENT)
+                 & chunk["Area"].isin(_FAO_AREA_SUFFIX) & (chunk["Year"] >= year_start))
+            keep.append(chunk[m])
+    raw = pd.concat(keep, ignore_index=True)
+    if raw.empty:
+        raise ValueError("벌크 파일에 대두 생산 행 없음 — 품목·요소 코드 확인 필요")
+    return pd.DataFrame({
+        "price_date": pd.to_datetime(raw["Year"].astype(int).astype(str) + "-10-01"),
+        "source_name": "FAOSTAT",
+        "indicator_code": "SOYBEAN_PROD_TONNE_" + raw["Area"].map(_FAO_AREA_SUFFIX),
+        "country": raw["Area"],
+        "value": pd.to_numeric(raw["Value"], errors="coerce"),
+        "unit": "Tonnes",
+        "ingested_at": pd.Timestamp.utcnow(),
+    }).dropna(subset=["value"])
+
+
+_FAO_CACHE_COLS = {"price_date", "source_name", "indicator_code", "country", "value", "unit", "ingested_at"}
+
+
+def _atomic_parquet(df: pd.DataFrame, path) -> None:
+    """같은 폴더의 고유 임시 파일에 쓴 뒤 교체 — 동시에 쓰는 실행끼리 임시 파일이 겹치지 않음."""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    os.close(fd)
+    try:
+        df.to_parquet(tmp, index=False)
+        os.chmod(tmp, 0o644)                                    # mkstemp 0600 → 일반 산출물 권한
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def _fao_clean(df: pd.DataFrame) -> pd.DataFrame:
+    """price_date를 한 번만 판독하고, 판독되지 않는 날짜 행은 버린다(이후 연도 필터가 예외를 내지 않게)."""
+    out = df.copy()
+    out["price_date"] = pd.to_datetime(out["price_date"], errors="coerce")
+    return out.dropna(subset=["price_date"])
+
+
+def fetch_faostat_soybeans(year_start: int = 2010) -> pd.DataFrame:
+    """FAOSTAT 국가별 대두 생산(연간) — 주 1회 벌크 갱신, 그 사이 날은 캐시(ingested_at은 받은 시각 유지).
+
+    캐시는 min(year_start, FAOSTAT_CACHE_FROM)년 이후 전체를 담고 반환 때 year_start로 거른다. 열 구성이 다르거나
+    요청 시작 연도를 덮지 못하는 캐시는 정기 사용하지 않고 다시 받는다. 빈 결과·기존 캐시보다 범위가 좁은 결과는
+    캐시를 덮어쓰지 않으며, 갱신 실패로 지난 캐시를 쓸 때는 실행 상태에 '갱신 실패'를 남긴다(Codex 12-12 검토).
+    """
+    def _since(df: pd.DataFrame) -> pd.DataFrame:
+        return df[df["price_date"].dt.year >= year_start] if not df.empty else df
+
+    want_from = min(year_start, FAOSTAT_CACHE_FROM)
+    cached, age_days, covers = pd.DataFrame(), None, False
+    if FAOSTAT_CACHE.is_file():
+        try:
+            raw = pd.read_parquet(FAOSTAT_CACHE)
+            missing = _FAO_CACHE_COLS - set(raw.columns)
+            if missing:
+                raise ValueError(f"열 없음: {sorted(missing)}")
+            cached = _fao_clean(raw)
+            if cached.empty:
+                raise ValueError("판독 가능한 price_date 없음")
+            age_days = (time.time() - FAOSTAT_CACHE.stat().st_mtime) / 86400
+            covers = int(cached["price_date"].dt.year.min()) <= max(year_start, 1961)
+        except Exception as e:                                # noqa: BLE001 — 손상·형식 오류 캐시는 갱신으로 대체
+            print(f"[경고] FAOSTAT 캐시 사용 불가({type(e).__name__}: {str(e)[:80]}) — 벌크 재수신")
+            cached, age_days, covers = pd.DataFrame(), None, False
+    if covers and age_days is not None and age_days < FAOSTAT_REFRESH_DAYS:
+        print(f"[정보] FAOSTAT: 주 1회 갱신 — 캐시 사용({age_days:.1f}일 전 수신, {len(cached)}행)")
+        return _since(cached)
+    try:
+        if not cached.empty:                                  # 과거 백필로 더 이른 연도가 캐시에 있으면 그 연도부터 받음
+            want_from = min(want_from, int(cached["price_date"].dt.year.min()))
+        df = _fao_clean(_faostat_from_bulk(want_from))
+        if df.empty:
+            raise ValueError("벌크 파일에 숫자 값이 있는 대두 생산 행 없음")
+        if not cached.empty:                                  # 국가·연도 범위가 줄면 캐시를 덮지 않음(Codex 12-12 4차)
+            if df["price_date"].min() > cached["price_date"].min() or df["price_date"].max() < cached["price_date"].max():
+                raise ValueError(f"받은 연도 범위({df['price_date'].min():%Y}~{df['price_date'].max():%Y})가 "
+                                 f"캐시({cached['price_date'].min():%Y}~{cached['price_date'].max():%Y})보다 좁음")
+            keys = lambda f: set(zip(f["country"], f["price_date"].dt.year))   # noqa: E731
+            lost = keys(cached) - keys(df)                    # 국가·연도 단위로 비교(중간 연도 누락도 잡음)
+            if lost:
+                raise ValueError(f"캐시에 있던 국가·연도 {len(lost)}건 누락(예: {sorted(lost)[:3]})")
+    except Exception as e:                                    # noqa: BLE001 — 비치명, 캐시가 있으면 그대로 사용
+        msg = f"{type(e).__name__}: {str(e)[:160]}"
+        print(f"[경고] FAOSTAT 벌크 갱신 실패: {msg}"
+              + (f" — 지난 캐시 {len(cached)}행 계속 사용(갱신 실패)" if not cached.empty else ""))
+        if not cached.empty:                                  # 캐시로 행은 나가도 갱신 실패는 상태에 남김
+            record("FAOSTAT 벌크 갱신", error=f"{msg} — 캐시 {age_days or 0:.0f}일 전 수신분 사용"
+                                          + ("" if covers else f"(요청 {year_start}년부터를 다 덮지 못함)"))
+        return _since(cached)
+    try:
+        FAOSTAT_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_parquet(df, FAOSTAT_CACHE)
+    except OSError as e:
+        print(f"[경고] FAOSTAT 캐시 저장 실패({type(e).__name__}) — 이번 결과만 사용")
+    print(f"[정보] FAOSTAT 벌크 갱신 {len(df)}행 ({df['price_date'].min():%Y}~{df['price_date'].max():%Y})")
+    return _since(df)
 
 
 def fetch_argentina_indec() -> pd.DataFrame:
@@ -682,9 +813,23 @@ def normalize_price_dates(frames: list[pd.DataFrame]) -> pd.DataFrame:
 def run() -> None:
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     today = date.today().strftime("%Y%m%d")
+    # 2026-12-12: 주간 작황 진척·등급 — 저장·신선도 전용 별도 파일(피처 마트 제외 접두사).
+    # 본 생산량 원천이 모두 비어도 독립적으로 돌도록 앞쪽에 둔다. 수집·as-of 부여·저장을 한 오류 경계 안에서
+    # 처리하고, 저장까지 끝난 뒤에만 성공으로 센다 — 실패해도 나머지 생산량 수집은 계속(Codex 12-12 검토).
+    try:
+        cp = fetch_usda_nass_crop_progress()
+        if not cp.empty:
+            cp_out = f"{OUTPUT_DIR}/nass_crop_progress_{today}.parquet"
+            _atomic_parquet(attach_asof(cp, source="USDA_NASS_WEEKLY"), _Path(cp_out))
+            print(f"[완료] NASS 작황 진척·등급 {len(cp)}건 → {cp_out}")
+        track("NASS 작황 진척·등급", cp)
+    except Exception as e:                                    # noqa: BLE001 — 비치명
+        msg = f"{type(e).__name__}: {str(e)[:160]}"            # _get이 키 없는 문구만 만든다
+        print(f"[경고] NASS 작황 진척·등급 수집 실패: {msg}")
+        record("NASS 작황 진척·등급", error=msg)
     frames = [
         track("USDA NASS", fetch_usda_nass_soybeans()),  # year__GE=2010 (A-080)
-        track("FAOSTAT", fetch_faostat_soybeans()),  # year_start=2020
+        track("FAOSTAT", fetch_faostat_soybeans()),  # 주 1회 벌크(2026-12-12)
         track("INDEC", fetch_argentina_indec()),
         track("NASA POWER", fetch_nasa_power_agromet()),  # start_date=2020-01-01
         track("FAS ESR 대두유", fetch_fas_esr_soybean_oil()),

@@ -139,15 +139,67 @@ def render_markdown(res: dict[str, Any], basis: str) -> str:
     return "\n".join(L) + "\n"
 
 
+SETTLEMENT_PATH = _ROOT / "data" / "raw" / "cbot_session_close.parquet"
+
+
+def _extend_with_settlement(close: pd.Series, path: Path = SETTLEMENT_PATH) -> tuple[pd.Series, str]:
+    """마트 종가 뒤에 정산가 정본(CBOT_BO_CLOSE)의 이후 구간을 잇는다.
+
+    2026-12-12: 마트 기본 종료일(2025-12-31)이 전향 락박스(2026-11-20~)보다 앞서 락박스 채점이 늘 0건이었다.
+    겹치는 날은 마트 값을 그대로 두고, 마트 마지막 날 **이후** 정산가만 붙인다(과거 구간은 바꾸지 않음).
+    """
+    if not path.is_file():
+        return close, ""
+    d = pd.read_parquet(path)
+    d = d[d["indicator_code"] == "CBOT_BO_CLOSE"].copy()
+    d["price_date"] = pd.to_datetime(d["price_date"], errors="coerce")
+    d["value"] = pd.to_numeric(d["value"], errors="coerce")
+    # 날짜·가격이 유효하고 **가용 시각이 확인된** 행만, 아직 가용하지 않은 행은 제외(Codex 12-12 검토).
+    #   가용 시각 열이 없거나 판독되지 않는 행은 쓰지 않는다 — 언제 알 수 있었는지 모르면 예측 시점에 섞일 수 있음.
+    d = d[d["price_date"].notna() & np.isfinite(d["value"]) & (d["value"] > 0)]
+    if "available_at" not in d.columns:
+        print("[경고] 정산가 정본에 available_at 없음 — 락박스 연장 보류")
+        return close, ""
+    av = pd.to_datetime(d["available_at"], errors="coerce", utc=True).dt.tz_localize(None)
+    d = d.assign(_av=av)[av.notna() & (av <= pd.Timestamp.now("UTC").tz_localize(None))]
+    # 백테스트는 예측 시점 t에 t일 종가까지 쓴다 → **그날 안에 가용했던** 정산가만 잇는다. 늦게 도착한 행은
+    #   그 날짜를 예측 시점으로 쓰면 미래 정보가 되므로 제외(실측 2026-12-12: 4,261행 전부 당일 가용).
+    # 같은 날 가용이어야 함 — 관측일 뒤에 도착한 행(늦은 도착)과 관측일보다 앞선 가용 시각(날짜 오류)을 모두 뺀다.
+    #   이 백테스트의 예측 시점은 't일 정산 확정 이후'로 정의된다(마트의 target_close와 같은 계약).
+    d = d[d["price_date"] > close.index.max()]              # 연장 구간만 본다(겹치는 과거 구간은 마트 값 유지)
+    # 한 날짜에 값이 다른 판이 둘 이상이면(정정) 단일 계열로는 예측 시점의 판과 채점 시점의 판을 구분할 수 없다
+    #   → 첫 정정일 **전날까지만** 잇는다(누수 대신 표본을 줄임). 정정은 늦게 도착한 판까지 **모두** 보고 찾는다
+    #   (당일 규칙보다 먼저 — 당일 판과 늦은 정정이 공존하는 날을 놓치지 않게, Codex 12-12 5차).
+    conflict = d.groupby("price_date")["value"].nunique()
+    conflict = conflict[conflict > 1].index
+    cut_note = ""
+    if len(conflict):
+        first = conflict.min()
+        d = d[d["price_date"] < first]
+        cut_note = f" (정정 판 발견 {first:%Y-%m-%d} — 그 전날까지만 연장)"
+        print(f"[경고] 정산가 정본 {len(conflict)}일에 값이 다른 판 — {first:%Y-%m-%d} 이전까지만 연장")
+    off = d["_av"].dt.normalize() != d["price_date"].dt.normalize()
+    if off.any():
+        print(f"[경고] 정산가 정본 {int(off.sum())}행의 가용일이 관측일과 다름 — 락박스 연장에서 제외")
+        d = d[~off]
+    s = d.drop_duplicates("price_date").set_index("price_date")["value"].astype(float).sort_index()
+    tail = s[s.index > close.index.max()]
+    if tail.empty:
+        return close, ""
+    return (pd.concat([close.astype(float), tail]).sort_index(),
+            f" + 정산가 정본 {tail.index.min():%Y-%m-%d}~{tail.index.max():%Y-%m-%d} {len(tail)}일{cut_note}")
+
+
 def main() -> int:
     inp = load_inputs()
-    res = run_backtest(inp.close)
-    res["basis"] = inp.basis
+    close, ext = _extend_with_settlement(inp.close)
+    res = run_backtest(close)
+    res["basis"] = inp.basis + ext
     Path("data/processed").mkdir(exist_ok=True, parents=True)
     Path("data/processed/g2_band_backtest_latest.json").write_text(
         json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     out = Path("reports/market") / f"g2_band_backtest_{date.today().isoformat()}.md"
-    out.write_text(render_markdown(res, inp.basis), encoding="utf-8")
+    out.write_text(render_markdown(res, res["basis"]), encoding="utf-8")
     print(f"[완료] G2 밴드 백테스트 → {out}")
     return 0
 

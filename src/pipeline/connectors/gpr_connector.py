@@ -20,7 +20,7 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
 from src.pipeline.asof import attach_asof  # noqa: E402
-from src.pipeline.run_status import report_sources, track  # noqa: E402
+from src.pipeline.run_status import record, report_sources  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
 # A-138: 구 policyuncertainty.com 미러 404 — GPR(Caldara-Iacoviello)의 원 호스트는
@@ -110,9 +110,9 @@ def _fetch_gpr_index() -> pd.DataFrame:
     가용하면 GPR_DAILY 지표로 **추가** 적재한다.
     """
     frames: list[pd.DataFrame] = []
-    monthly_done = False
+    succeeded: set[str] = set()
     for url, indicator in GPR_URL_CANDIDATES:
-        if indicator == "GPR" and monthly_done:
+        if indicator in succeeded:
             continue  # 월별은 첫 성공 URL만 사용 (폴백 중복 방지)
         try:
             r = httpx.get(url, timeout=60, follow_redirects=True)
@@ -128,8 +128,9 @@ def _fetch_gpr_index() -> pd.DataFrame:
             continue
         print(f"[완료] GPR({indicator}) {len(parsed)}건 수집 — 성공 URL: {url}")
         frames.append(parsed)
-        if indicator == "GPR":
-            monthly_done = True
+        succeeded.add(indicator)                               # 성공 기록은 저장 뒤 run()에서(Codex 12-12)
+    for indicator in sorted({indicator for _, indicator in GPR_URL_CANDIDATES} - succeeded):
+        record(indicator, error="No candidate yielded usable observations")
 
     if not frames:
         print("[경고] GPR 인덱스: 전 후보 URL 실패")
@@ -143,7 +144,7 @@ def run() -> None:
     today = date.today().strftime("%Y%m%d")
 
     # 2026-12-11 Perplexity 제거 — 백필·일별 모두 C&I 공개 파일(월별 GPR + 일별 GPR_DAILY)만 수집
-    frames = [track("GPR 지수", _fetch_gpr_index())]
+    frames = [_fetch_gpr_index()]
 
     frames = [f for f in frames if not f.empty]
     if not frames:
@@ -153,8 +154,15 @@ def run() -> None:
     combined = pd.concat(frames, ignore_index=True)
     out = f"{OUTPUT_DIR}/geopolitical_indices_{today}.parquet"
     # D-023: 저장 직전 as-of 5필드 부여 — 규칙은 src/pipeline/asof.py 단일 관리
-    combined = attach_asof(combined, source="GPR")
-    combined.to_parquet(out, index=False)
+    try:
+        combined = attach_asof(combined, source="GPR")
+        combined.to_parquet(out, index=False)
+    except Exception as e:
+        for ind in combined["indicator_code"].unique():
+            record(ind, error=f"저장 실패: {type(e).__name__}: {str(e)[:120]}")
+        raise
+    for ind, n in combined["indicator_code"].value_counts().items():
+        record(ind, rows=int(n))
     print(f"[완료] 지정학 리스크 데이터 {len(combined)}건 저장 → {out}")
 
 

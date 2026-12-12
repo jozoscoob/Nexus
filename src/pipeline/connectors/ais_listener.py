@@ -82,7 +82,7 @@ class Tally:
             #   메시지 수(POSITION_MSGS=0)는 그대로 남겨 관측 공백을 추적한다.
             observed = self.msgs[s] > 0
             note = ("박스 안 존재 기준(통과선 판정 아님) — 1단계" if observed
-                    else "위치 메시지 0건 — 관측 없음(선박 수 결측)")
+                    else "수신 범위 없음(no coverage) — 위치 메시지 0건, 통항 0척 아님(선박 수 결측)")
             for code, val, unit in ((f"AIS_{s}_TANKERS_UNIQUE", tankers, "vessels/day"),
                                     (f"AIS_{s}_UNKNOWN_TYPE", unknown, "vessels/day"),
                                     (f"AIS_{s}_VESSELS_ALL", len(mm), "vessels/day"),

@@ -38,7 +38,8 @@ from src.pipeline.run_status import record, report_sources  # noqa: E402
 TOKEN_URL = "https://acleddata.com/oauth/token"
 PAGE_URL = "https://acleddata.com/aggregated/aggregated-data-{slug}"
 FILE_RE = re.compile(r"https://acleddata\.com/system/files/[^\"'\s]+?"
-                     r"_aggregated_data_up_to_week_of-(\d{4}-\d{2}-\d{2})\.xlsx")
+                     r"_aggregated_data_up_to_week_of-(\d{4}-\d{2}-\d{2})(?:_\d+)?\.xlsx")
+# 2026-12-12: ACLED가 같은 주 파일을 다시 올리면 Drupal이 '_0'·'_1' 접미를 붙임 — 접미 허용
 USER_AGENT = ("Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) "
               "Chrome/120.0 Safari/537.36")
 OUTPUT_DIR = "data/raw"
@@ -66,13 +67,29 @@ def _token(client: httpx.Client) -> str | None:
     email, pw = os.environ.get("ACLED_EMAIL", "").strip(), os.environ.get("ACLED_PASSWORD", "")
     if not email or not pw:
         print("[정보] ACLED_EMAIL·ACLED_PASSWORD 미등록 — ACLED 수집 건너뜀(승인자 입력 대기)")
+        record("ACLED authentication", optional=True)
         return None
-    r = client.post(TOKEN_URL, data={"username": email, "password": pw, "grant_type": "password",
-                                     "client_id": "acled", "scope": "authenticated"})
+    try:
+        r = client.post(TOKEN_URL, data={"username": email, "password": pw, "grant_type": "password",
+                                         "client_id": "acled", "scope": "authenticated"})
+    except httpx.HTTPError as e:                              # 전송 오류도 인증 상태로 남김(Codex 12-12 검토)
+        print(f"[경고] ACLED 토큰 요청 실패({type(e).__name__}) — 수집 건너뜀")
+        record("ACLED authentication", error=type(e).__name__)
+        return None
     if r.status_code != 200:
         print(f"[경고] ACLED 토큰 발급 실패 HTTP {r.status_code} — 계정·비밀번호 확인(수집 건너뜀)")
+        record("ACLED authentication", error=f"HTTP {r.status_code}")
         return None
-    return r.json()["access_token"]
+    try:
+        body = r.json()
+    except ValueError:
+        body = None
+    token = body.get("access_token") if isinstance(body, dict) else None
+    if not isinstance(token, str) or not token:
+        print("[경고] ACLED 토큰 응답에 access_token 없음 — 수집 건너뜀")
+        record("ACLED authentication", error="Missing access token in response")
+        return None
+    return token
 
 
 def find_file_url(html: str) -> tuple[str, str] | None:

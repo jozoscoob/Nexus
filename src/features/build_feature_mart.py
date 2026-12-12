@@ -116,6 +116,7 @@ class Loaded:
 #   재귀 글로브가 이를 적재하면 (지표, event_time) 값충돌 게이트가 정당 차단해 readiness 잡이 죽는다.
 EXCLUDE_PREFIXES: tuple[str, ...] = ("climate_forecast", "gdelt_raw",   # gdelt_raw: 병행 비교 전용(2026-12-07)
                                      "agtransport",   # AgTransport 운임·basis: 저장 전용(2026-12-07)
+                                     "nass_crop_progress",   # NASS 주간 작황 진척·등급: 저장·신선도 전용(2026-12-12)
                                      "te_commodities_usd_mt")   # 단위정규화 사본: 소비 모듈 직접 읽기 전용(위 SUPERSEDES 주석)
 SNAPSHOT_RE = re.compile(r"^(.*)_(\d{8})$")   # <계열>_<YYYYMMDD>.parquet 일자 스냅샷
 

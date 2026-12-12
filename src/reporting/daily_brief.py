@@ -1478,7 +1478,7 @@ def _maritime_block(frames: dict[str, pd.DataFrame]) -> tuple[dict[str, str], st
     if unobs:
         names = " · ".join(_AIS_LISTENER_KO[k] for k in unobs)
         unobs_line = (f'<div class="cap">선박 위치 관측 없음(최근 수신 메시지 0건, 기준 {max(unobs.values())}): '
-                      f'{_esc(names)} — 통항 0척이 아니라 수신 공백일 수 있음</div>')
+                      f'{_esc(names)} — 수신 범위 없음(no coverage): 통항 0척이 아님</div>')
     head = (f'<div class="cp-index">{_idx_txt(kd, "한국향 직접 경유 노출")} · '
             f'{_idx_txt(pr, "운임 전파 축")}</div>' + ok_line + unobs_line)
     return st, head + '<div class="cp-grid">' + "".join(cards) + "</div>", res

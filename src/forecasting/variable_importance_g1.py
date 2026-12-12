@@ -436,6 +436,8 @@ FILE_PATTERNS: dict[str, str] = {
     # A-274: AIS 해협 탱커 파케이(ais_strait_risk_*) — 미등록이라 해상 위험 카드 '선박 위치 미수집'이 구조적이었음
     "portwatch_chokepoints": "해협 선박 통항(IMF PortWatch·주간 기준선·4~7일 지연)",
     "ais_strait_risk":       "해협 탱커 통항(AIS·일별 실시간 집계)",
+    # 2026-12-12: 신선도 표기 전용 — 피처 마트 제외 접두사라 G1 점수에 들어가지 않음
+    "nass_crop_progress":    "작황 진척·등급(USDA NASS 주간·4~11월 — 신선도 전용)",
     # A-291: 시장·유통 구조 지표(대두유–팜유 차이·BOHO·기름 가치 비중·바이오연료 비중·한국 수입 원산지)
     "structural_indicators": "시장·유통 구조 지표(파생 — src/features/structural_indicators.py)",
 }
@@ -583,8 +585,18 @@ SOURCE_CADENCE_BDAYS: dict[str, int] = {
     "gain_historical": 60, "unstructured_signals_historical": 60, "gats_quantity_historical": 60,
     "gats_value_historical": 60, "customs_gw_historical": 60, "customs_gw_uploads": 60,
     "production_data": 400,
+    "nass_crop_progress": 110,   # 비시즌(12~3월) 허용치 — 발표 시즌은 _cadence_bdays()가 주간 기준으로 좁힘
 }
 _DEFAULT_CADENCE_BDAYS = 45
+NASS_SEASON_MONTHS = range(5, 12)        # 주간 기준 적용 5~11월 — 4월은 첫 발표 전후라 비시즌 허용 유지(Codex 12-12 5차)
+NASS_SEASON_CADENCE_BDAYS = 10           # 시즌 중 허용: 주 1회 발표 + 공휴일·지연 여유 1주
+
+
+def _cadence_bdays(key: str, today: date | None = None) -> int:
+    """원천별 신선도 허용 영업일 — NASS 주간 작황은 시즌 중 주간 기준, 비시즌만 긴 공백 허용(Codex 12-12)."""
+    if key == "nass_crop_progress" and (today or date.today()).month in NASS_SEASON_MONTHS:
+        return NASS_SEASON_CADENCE_BDAYS
+    return SOURCE_CADENCE_BDAYS.get(key, _DEFAULT_CADENCE_BDAYS)
 # A-271: 월간 지수는 t월 값이 t+1월에 나오므로 허용 45영업일은 월말마다 경계에 걸린다(ONI 업로드가 첫날부터 🚨).
 #   승인자 업로드 계열은 파이프라인 결함이 아니라 '업로드본 갱신 필요'로 분리 표기(KPI 경고와 분리).
 UPLOAD_SOURCES: frozenset[str] = frozenset({
@@ -592,6 +604,84 @@ UPLOAD_SOURCES: frozenset[str] = frozenset({
     "nasa_power_agroclimatology_historical", "ice_monthly_volumes", "gats_quantity_historical",
     "gats_value_historical", "customs_gw_uploads", "customs_gw_historical", "fao_amis_historical", "gain_historical",
 })
+
+
+# 2026-12-12: 업로드 계열 중 같은 지표를 서버가 매일 자동 수집하는 것 — 자동 계열이 더 최신이면
+#   업로드본은 과거 구간 보관용이므로 '업로드 갱신 필요'로 올리지 않는다(메일 수동 업로드 목록 오표기 수정).
+#   키: 업로드 파일 키 → (자동 계열 파일 키, 지표 코드들, 표기)
+SUPERSEDED_UPLOADS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    "enso_oni_historical": ("climate_data", ("ONI",), "NOAA CPC 자동 수집"),
+    "fx_brl_usd_historical": ("economic_indicators", ("DEXBZUS", "FX_ECB_BRL"), "FRED·ECB 자동 수집"),
+}
+# 대체 계열 자체의 허용 영업일 — 담긴 파일(일별)이 아니라 계열 주기 기준(ONI는 계절 중간월 값이 약 1~2개월 뒤 발표)
+SUPERSEDED_CADENCE_BDAYS: dict[str, int] = {"enso_oni_historical": 70, "fx_brl_usd_historical": 10}
+
+
+def _eligible_rows(frame: pd.DataFrame | None, codes: tuple[str, ...] | None = None) -> pd.DataFrame:
+    """신선도·경보가 함께 쓰는 '쓸 수 있는 행' — 지정 지표, 유한한 값, 가용 시각이 확인되고 이미 지난 행.
+
+    Codex 12-12 검토: 값이 빈·무한대인 행, 가용 시각이 미래이거나 판독 불가인 행이 최신으로 잡혀 업로드 안내가
+    사라지거나 낡은 계열이 경보에 쓰이지 않게 한다. value 열이 없거나 지표를 지정했는데 indicator_code 열이
+    없으면 빈 프레임. available_at 열이 아예 없는 구형 파일은 가용 시각 조건 없이 판단한다.
+    """
+    if frame is None or frame.empty or "price_date" not in frame.columns or "value" not in frame.columns:
+        return pd.DataFrame()
+    sub = frame
+    if codes is not None:
+        if "indicator_code" not in frame.columns:
+            return pd.DataFrame()
+        sub = sub[sub["indicator_code"].isin(codes)]
+    val = pd.to_numeric(sub["value"], errors="coerce")
+    sub = sub[np.isfinite(val.to_numpy(dtype=float, na_value=np.nan))]
+    if "available_at" in sub.columns:
+        av = pd.to_datetime(sub["available_at"], errors="coerce", utc=True).dt.tz_localize(None)
+        sub = sub[av.notna() & (av <= pd.Timestamp.now("UTC").tz_localize(None))]
+    pdt = pd.to_datetime(sub["price_date"], errors="coerce")
+    # 관측일이 오늘보다 뒤인 행(전망치·날짜 오류)은 실측 계열의 최신값으로 쓰지 않는다(Codex 12-12 4차)
+    return sub[pdt.notna() & (pdt <= pd.Timestamp.now("UTC").tz_localize(None).normalize())]
+
+
+def _latest_date(frame: pd.DataFrame | None, codes: tuple[str, ...] | None = None) -> pd.Timestamp | None:
+    """쓸 수 있는 행(_eligible_rows)의 최신 price_date — 없으면 None."""
+    sub = _eligible_rows(frame, codes)
+    if sub.empty:
+        return None
+    return pd.to_datetime(sub["price_date"]).max()
+
+
+# 2026-12-12: Trading Economics 이용 종료(마지막 업로드 2026-11-19)로 **설계상 멈춘** 계열 — 매일 '기한 초과'로
+#   경고하면 조치할 수 없는 경고가 반복된다. 최신 관측이 동결일 이하일 때만 동결로 표기하고(새 자료가 들어오면
+#   정상 판정으로 복귀), 무료 대체 경로를 함께 적는다. BDI는 무료 공개 원천이 없음(Baltic Exchange 라이선스).
+FROZEN_SOURCES: dict[str, tuple[str, str]] = {
+    "te_commodities_historical": ("2026-11-19", "TE 이용 종료 — 유지는 IMF 월간·에너지는 EIA 대체"),
+    "shipping_indices": ("2026-11-19", "TE 이용 종료 — BDI 무료 대체 원천 없음"),
+}
+
+
+def _frozen_note(key: str, frames: dict[str, pd.DataFrame]) -> str | None:
+    """설계상 동결 계열이면 표기 문구, 아니면 None."""
+    if key not in FROZEN_SOURCES:
+        return None
+    freeze, why = FROZEN_SOURCES[key]
+    last = _latest_date(frames.get(key))
+    if last is None or last > pd.Timestamp(freeze):
+        return None
+    return f"🧊 설계상 동결 ({freeze} · {why})"
+
+
+def _superseded_note(key: str, frames: dict[str, pd.DataFrame]) -> str | None:
+    """업로드 계열이 자동 수집 계열로 대체됐으면 표기 문구, 아니면 None."""
+    if key not in SUPERSEDED_UPLOADS:
+        return None
+    rep_key, codes, label = SUPERSEDED_UPLOADS[key]
+    up, rep = _latest_date(frames.get(key)), _latest_date(frames.get(rep_key), codes)
+    if rep is None or (up is not None and rep <= up):
+        return None
+    # 대체 계열 자체가 제 주기 안에 있어야 업로드 안내를 숨긴다 — 자동 계열도 멈췄으면 안내 유지(Codex 12-12)
+    age = int(np.busday_count(min(rep.date(), date.today()), date.today()))
+    if age > SUPERSEDED_CADENCE_BDAYS.get(key, _cadence_bdays(rep_key)):
+        return None
+    return f"🔁 자동 계열 사용({label} {rep.date()}) — 업로드본은 과거 보관용"
 
 
 def _load_levels_all(mart_path: Path = FEATURE_MART_PATH) -> pd.DataFrame:
@@ -744,8 +834,9 @@ def _build_data_status(frames: dict[str, pd.DataFrame]) -> pd.DataFrame:
             "행수":         len(df),
             "날짜범위":     date_range,
             "무결성":       _data_integrity_flag(df),
-            "신선도":       _freshness_flag(df, cadence_bdays=SOURCE_CADENCE_BDAYS.get(key, _DEFAULT_CADENCE_BDAYS),
-                                            upload=key in UPLOAD_SOURCES),
+            "신선도":       (_superseded_note(key, frames) or _frozen_note(key, frames)
+                             or _freshness_flag(df, cadence_bdays=_cadence_bdays(key),
+                                                upload=key in UPLOAD_SOURCES)),
         })
     rows.append(_daily_signals_status_row())   # 일별 비정형 신호 CSV(현황 표 전용 1행)
     if skipped_api:
@@ -1298,21 +1389,21 @@ def _check_structural_breaks(frames: dict[str, pd.DataFrame]) -> list[dict]:
 
     # ENSO ONI — A-266: 승인자 업로드 PSL 계열(ENSO_ONI, 1950~) 우선 → API CPC 계열(ONI) 폴백.
     #   두 계열은 vintage가 달라 코드가 분리돼 있다(마트 값충돌 방지). 경보 임계는 동일(|ONI| ≥ 0.5).
+    #   2026-12-12: 두 계열 중 **최신 관측이 더 늦은 쪽**을 쓴다 — 업로드본(2026-07)이 자동 계열(2026-10)보다
+    #   낡았는데도 업로드 우선이라 경보가 넉 달 전 값으로 나가던 문제 수정. 같은 날짜면 업로드 우선(기존 규칙).
     oni_df = pd.DataFrame(); oni_src = ""
-    if "enso_oni_historical" in frames and "indicator_code" in frames["enso_oni_historical"].columns:
-        cand = frames["enso_oni_historical"]
-        sub = cand[cand["indicator_code"] == "ENSO_ONI"]
-        if not sub.empty:
-            oni_df, oni_src = cand, "업로드(NOAA PSL 1950~)"
-    if oni_df.empty and "climate_data" in frames and "indicator_code" in frames["climate_data"].columns:
-        cand = frames["climate_data"]
-        sub = cand[cand["indicator_code"] == "ONI"]
-        if not sub.empty:
-            oni_df, oni_src = cand, "API(NOAA CPC)"
+    up_df = frames.get("enso_oni_historical")
+    api_df = frames.get("climate_data")
+    up_last = _latest_date(up_df, ("ENSO_ONI",)) if up_df is not None and "indicator_code" in up_df.columns else None
+    api_last = _latest_date(api_df, ("ONI",)) if api_df is not None and "indicator_code" in api_df.columns else None
+    if up_last is not None and (api_last is None or up_last >= api_last):
+        oni_df, oni_src = up_df, "업로드(NOAA PSL 1950~)"
+    elif api_last is not None:
+        oni_df, oni_src = api_df, "API(NOAA CPC)"
     if not oni_df.empty:
         code = "ENSO_ONI" if oni_src.startswith("업로드") else "ONI"
-        oni = oni_df[oni_df["indicator_code"] == code]
-        if not oni.empty and "value" in oni.columns and not oni["value"].dropna().empty:
+        oni = _eligible_rows(oni_df, (code,))                  # 계열 선택과 같은 행 기준(Codex 12-12)
+        if not oni.empty:
             # A-179: 무정렬 iloc[-1]은 파일 병합 순서의 마지막 행을 집음 — 날짜 정렬 후 최신값.
             #   물리 범위(±5) 밖이면 임계 판정 대신 데이터 이상으로 표기(단위/열 혼입 의심).
             if "price_date" in oni.columns:

@@ -164,6 +164,15 @@ RELEASE_RULES: dict[str, ReleaseRule] = {
                              note="ACLED 주별 집계(주 시작일 기준) — 주간 갱신·보강 지연을 보수 적용(2026-12-01)"),
     "AIS_":      ReleaseRule("immediate", lag_days=1,
                              note="AISstream 상시 수신 일별 집계(UTC 일자) — 하루가 끝난 뒤 사용(2026-12-01)"),
+    # 2026-12-12: 수신기 일별 파일에서 산출하는 해협 위험 복합 지수 — 입력(AIS_)과 같은 익일 사용
+    # 2026-12-12: NASS 주간 작황 진척·등급 — 일요일 마감 주를 월요일 16:00 ET에 발표 → 화요일부터 사용
+    "NASS_SOY_": ReleaseRule("immediate", lag_days=3, revises=False,
+                             note="NASS Crop Progress — 주말(일) 기준·월 16:00 ET 발표. 월요일 공휴일이면 화요일 "
+                                  "오후로 밀리므로 수요일(사흘 뒤)부터 사용 — 보수적"),
+    "SBO_STRAIT_RISK_COMPOSITE": ReleaseRule("immediate", lag_days=1, revises=True,
+                                             note="AIS 수신기 일별 집계 기반 복합 지수 — AIS_ 규칙과 동일(익일 사용). "
+                                                  "늦게 도착한 입력으로 같은 관측일 값이 다시 계산되고 이전 판은 "
+                                                  "남지 않음(2026-12-12 Codex) → 개정 이력 없음으로 G1 투입 제외"),
     "MARALERT_": ReleaseRule("immediate", lag_days=1,
                              note="해사 보안 경보 보도 건수(UKMTO·JMIC·MARAD·NGA) — 수집이 장 마감 이후라 GDELT와 같은 사유로 1일 지연"),
     "BCAA":      ReleaseRule("immediate"),
@@ -370,6 +379,7 @@ REVISION_HISTORY: dict[str, str] = {
     "FAOSTAT_":  "none",
     "COMTRADE_": "none",
     "FCST_":     "full",   # 발행 회차별 행 보존(같은 유효일이 매일 재예보) — 2026-09-13
+    "SBO_STRAIT_RISK_COMPOSITE": "none",   # 관측일별 최신 판만 보존 — 판별 적재는 마트 vintage 설계 후속
 }
 
 

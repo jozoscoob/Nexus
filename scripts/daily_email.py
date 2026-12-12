@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import glob
 import json
+import os
 import re
-from datetime import date, datetime
+import time
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -49,13 +51,24 @@ SEVERITY = {"치명": "critical", "높음": "high", "참고": "note"}
 # 실패·건너뜀 → 해결책/대안(규칙표). 위에서부터 첫 일치 적용
 REMEDIES = [
     (r"401|credentials|인증 실패", "The source rejected the API key. Check or renew the key; until then the last good data is used."),
-    (r"429|rate.?limit|slow down|409", "Rate-limited by the source. It retries on the next run with wider spacing; last good data stays in use."),
+    (r"429|rate.?limit|slow down|409|요청 제한", "Rate-limited by the source. It retries on the next run with wider spacing; last good data stays in use."),
     (r"timed out|timeout|Timeout", "The source did not answer in time. It retries on the next run; last good data stays in use. Three misses in a row get a longer timeout or a quieter time slot."),
     (r"\b5\d\d\b", "Server error on the source's side. It retries on the next run; last good data stays in use."),
     (r"미등록|not set|환경변수가 설정되지", "No API key is configured, so this source is skipped. Add the key to collect it."),
     (r"Token Required|비공개", "The source is no longer public. Existing data is kept; an alternative source is needed."),
     (r"패키지 미설치|No module named|ModuleNotFoundError", "A Python package is missing in the runner image. I add it to the image."),
+    # 2026-12-12: 12-12 메일에서 '원인 미분류'로 남던 유형
+    (r"unexpected keyword argument", "A library version mismatch in the runner image. I pin the package version."),
+    (r"비JSON|JSONDecodeError|Expecting value", "The source answered with a page instead of data (usually a rate-limit notice). It retries on the next run; last good data stays in use."),
+    (r"링크 없음|파일 없음", "The download link was not found on the source page, usually because the page or file name changed. I check the parser."),
+    (r"보류", "Held back on purpose because one of its inputs above was missing; the index is not published with gaps."),
+    (r"멈춤|업로드", "Waits for the next manual upload; nothing to fix in code."),
 ]
+# 원천 요약 줄('행 없음: A, B')에서 뽑은 원천 — 따로 경고가 없으면 이 문구를 쓴다
+NO_ROWS = "Returned no rows today (no new data, or the source was empty). Last good data stays in use."
+SOURCE_FIX = {"stooq BDI": "stooq now blocks scripted downloads behind a browser check. The BDI has no free source and is frozen by design since 2026-11-19."}
+SOURCE_EN = {"한국어 헤드라인": "Korean headline (digest)", "한국 조대두유 구조 지표": "Korean crude soybean oil structure (customs upload)",
+             "GDELT 이벤트": "GDELT", "USDM 가뭄": "USDM drought", "NASS 작황 진척·등급": "NASS crop progress"}
 CODE_ERROR = ("This is a code or data-contract error, not a source problem. Codex investigates it in the next review "
               "and I fix it.")
 KEY_SERVICE = {"BOK_ECOS": "Bank of Korea ECOS", "KOSIS": "KOSIS", "OPENWEATHERMAP": "OpenWeatherMap",
@@ -65,7 +78,8 @@ KNOWN = {"ENSO_ONI": "El Nino index (ENSO ONI)", "BDI_ZSCORE": "Baltic Dry Index
 CATEGORY_EN = {"지정학": "geopolitical index", "작황(WASDE 수동": "WASDE manual upload", "NASA POWER": "NASA POWER crop weather",
                "ICE 선물": "ICE futures volumes", "BRL/USD": "BRL/USD exchange rate", "ENSO ONI": "ENSO ONI upload",
                "GATS 미국 수출액": "GATS US export value", "PS&D": "PS&D upload", "FAO AMIS": "FAO AMIS",
-               "GAIN": "USDA GAIN reports", "AIS": "strait tanker transits (AIS)", "비정형 신호 시계열": "unstructured signal series"}
+               "GAIN": "USDA GAIN reports", "AIS": "strait tanker transits (AIS)", "비정형 신호 시계열": "unstructured signal series",
+               "해운지수": "shipping index (BDI)", "상품가격(TE": "TE substitute, energy and freight prices"}
 
 
 def _remedy(text: str, failed_step: bool = False) -> str | None:
@@ -78,12 +92,18 @@ def _remedy(text: str, failed_step: bool = False) -> str | None:
 def _source_name(line: str) -> str:
     """'[경고] EIA Brent 수집 실패: ...' → 'EIA Brent' · 'KOSIS_API_KEY 미등록' → 'KOSIS' · GDELT 질의는 'GDELT'."""
     body = re.sub(r"^\[경고\]\s*", "", line)
+    for ko, en in SOURCE_EN.items():
+        if body.startswith(ko):
+            return en
     m = re.search(r"([A-Z][A-Z_]+?)_(?:MAP_)?(?:API_)?KEY", body)
     if m:
         return KEY_SERVICE.get(m.group(1), m.group(1).replace("_", " ").title())
     m = re.match(r"([A-Za-z][A-Za-z0-9 /&.\-]*?)(?=\s*['(:]|\s+[^\x00-\x7f]|$)", body)
     name = (m.group(1) if m else body[:40]).strip()
-    return "GDELT" if name.startswith("GDELT") else name
+    for head in ("GDELT", "ACLED"):                    # 질의·권역별 줄은 원천 하나로
+        if name.startswith(head):
+            return head
+    return name
 
 
 def _redact(t: str) -> str:
@@ -102,20 +122,39 @@ def _first_error(d: dict) -> str:
 
 
 def _skipped(res: dict[str, dict]) -> list[tuple[str, str]]:
-    """성공 단계 안의 [경고] — (원문, 해결책). 퍼플렉시티는 제외, 같은 해결책끼리 묶음."""
-    seen: dict[str, list[str]] = {}
+    """성공 단계 안의 [경고] — (원천들, 해결책). 원천 하나에 한 줄(2026-12-12: 같은 원천 중복 제거).
+
+    - '{커넥터} 원천 요약 … — 행 없음: A, B' 줄은 요약이므로 그대로 싣지 않고, 따로 경고가 없는 원천만
+      '행 없음'으로 싣는다(FAOSTAT 521처럼 원인이 따로 찍힌 원천은 그 원인으로 한 번만).
+    - 원천 하나에 해결책이 여럿이면 REMEDIES 위쪽(더 구체적인) 해결책 하나만 쓴다.
+    """
+    order = {fix: i for i, (_p, fix) in enumerate(REMEDIES)}
+    best: dict[str, tuple[str, str]] = {}            # 정규화 키 → (표시 이름, 해결책)
+    no_rows: list[str] = []
     for d in res.values():
         for step in d.get("steps", []):
             for ln in step.get("tail", "").splitlines():
                 if not ln.startswith("[경고]"):
                     continue
+                if "원천 요약" in ln:
+                    m = re.search(r"행 없음:\s*(.+)$", ln)
+                    no_rows += [s.strip() for s in m.group(1).split(",")] if m else []
+                    continue
                 fix = _remedy(ln)
                 if fix is None:
                     continue
                 src = _source_name(ln)
-                seen.setdefault(fix, [])
-                if src not in seen[fix]:
-                    seen[fix].append(src)
+                key = src.lower()
+                if key not in best or order.get(fix, 99) < order.get(best[key][1], 99):
+                    best[key] = (src, fix)
+    for s in no_rows:
+        src = next((en for ko, en in SOURCE_EN.items() if s.startswith(ko)), s)   # 경고 줄과 같은 이름으로
+        key = src.lower()
+        if key not in best:
+            best[key] = (src, SOURCE_FIX.get(s, NO_ROWS))
+    seen: dict[str, list[str]] = {}
+    for src, fix in best.values():
+        seen.setdefault(fix, []).append(src)
     return [(", ".join(v[:6]) + (f" and {len(v) - 6} more" if len(v) > 6 else ""), k) for k, v in seen.items()]
 
 
@@ -147,7 +186,9 @@ def _g1() -> dict:
     top = re.findall(r"^\| ([A-Za-z0-9_]+) \| (-?\d\.\d+) \| ([\d.]+) \|", t, re.M)
     stale = re.findall(r"^\| ([^|]+) \|[^\n]*?(🚨 기한 초과|📥 업로드 갱신 필요) \((\d+)영업일 · 허용 (\d+)\)", t, re.M)
     return {"file": files[-1].name, "alerts": alerts, "ok": ok, "top": top[:6],
-            "all_zero": bool(top) and all(float(w) == 0 for _, _, w in top), "stale": stale}
+            "all_zero": bool(top) and all(float(w) == 0 for _, _, w in top), "stale": stale,
+            # 2026-12-12: 설계상 동결(TE 이용 종료) — 경고가 아니라 상태로 한 줄만 싣는다
+            "frozen": re.findall(r"^\| ([^|]+) \|[^\n]*?🧊 설계상 동결 \(([^)]+)\)", t, re.M)}
 
 
 def _cat_en(k: str) -> str:
@@ -492,6 +533,88 @@ def _changes(today: date) -> tuple[list[dict], date | None]:
     return rows, last
 
 
+def _change_key(r: dict) -> str:
+    """항목 식별자 — 날짜·구분 + 본문 전체의 해시(앞 120자만 쓰면 다른 항목이 겹칠 수 있음 — Codex 12-12)."""
+    import hashlib
+    digest = hashlib.sha256(str(r.get("text", "")).encode("utf-8")).hexdigest()[:16]
+    return f"{r.get('date')}|{r.get('category')}|{digest}"
+
+
+LEDGER_LOCK_WAIT_S = 30        # 원장 잠금 대기 상한(초)
+
+
+def _unreported(rows: list[dict], today: date, last: date | None) -> list[dict]:
+    """보고 원장 읽기·병합·교체를 운영체제 파일 잠금 하나로 묶는다 — 동시에 도는 두 실행이 서로의 기록을 지우지
+    않게(Codex 12-12). 잠금은 고정 파일에 걸고 프로세스가 끝나면 운영체제가 푼다(남은 잠금 파일 정리 불필요).
+    제한 시간 안에 잠금을 못 얻으면 원장을 건드리지 않고 당일 항목만 싣는다."""
+    ledger_p = ROOT / "reports" / "ops" / "change_log_reported.json"
+    fallback = [r for r in rows if str(r.get("date")) == today.isoformat()]
+    try:
+        import fcntl                                      # runner(리눅스) 전용 — 다른 환경은 잠금 없이 원장 미갱신
+    except ImportError:
+        print("[경고] 파일 잠금 미지원 환경 — 변경 보고 원장을 갱신하지 않고 당일 항목만 실음")
+        return fallback
+    try:
+        ledger_p.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(ledger_p.with_name(ledger_p.name + ".lock"), "a")
+    except OSError as e:
+        print(f"[경고] 변경 보고 원장 잠금 파일 열기 실패({type(e).__name__}) — 원장 미갱신, 당일 항목만 실음")
+        return fallback
+    with fh:
+        deadline = time.monotonic() + LEDGER_LOCK_WAIT_S
+        while True:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    print("[경고] 변경 보고 원장 잠금 대기 초과 — 원장 미갱신, 당일 항목만 실음")
+                    return fallback
+                time.sleep(min(0.5, left))
+                if time.monotonic() >= deadline:              # 마지막 대기 뒤 시한을 넘긴 시도는 하지 않음
+                    print("[경고] 변경 보고 원장 잠금 대기 초과 — 원장 미갱신, 당일 항목만 실음")
+                    return fallback
+        try:
+            return _unreported_locked(rows, today, last, ledger_p)
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _unreported_locked(rows: list[dict], today: date, last: date | None, ledger_p: Path) -> list[dict]:
+    """메일 6부에 실을 항목 — 아직 보고되지 않았거나 오늘 처음 보고된 항목(같은 날 재생성 멱등).
+
+    2026-12-12: 구 규칙(항목 날짜 > 직전 보고일)은 보고 메일이 나간 **뒤** 같은 날 배포된 변경(12-11 배포분)을
+    다음 날 영영 빠뜨렸다. 보고 원장(reports/ops/change_log_reported.json: 항목 → 첫 보고일)으로 바꾼다.
+    원장이 없을 때(첫 실행)는 직전 보고일 **전날보다 이른** 항목만 보고된 것으로 본다 — 직전 보고 메일 뒤에
+    배포된 전날·당일 항목을 놓치지 않기 위해(최대 하루치가 한 번 더 실릴 수 있음).
+    """
+    try:
+        ledger = json.loads(ledger_p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        ledger = None
+    if not isinstance(ledger, dict):                      # 없음·손상·형식 오류(null·목록) → 부트스트랩
+        if ledger_p.exists():
+            print("[경고] 변경 보고 원장 형식 오류 — 직전 보고일 기준으로 다시 만듦")
+        cut = (last - timedelta(days=1)).isoformat() if last is not None else ""
+        ledger = {_change_key(r): last.isoformat() for r in rows if cut and str(r.get("date")) < cut}
+    out = [r for r in rows if ledger.get(_change_key(r), today.isoformat()) == today.isoformat()]
+    for r in out:
+        ledger.setdefault(_change_key(r), today.isoformat())
+    try:                                                  # 고유 임시 파일에 쓴 뒤 교체(반쯤 쓴 원장·임시 파일 충돌 방지)
+        import tempfile
+        fd, tmp = tempfile.mkstemp(prefix=".change_log_reported.", suffix=".tmp", dir=ledger_p.parent)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(ledger, ensure_ascii=False, indent=1))
+        os.chmod(tmp, 0o644)                                # mkstemp 0600 → 기존 원장과 같은 권한
+        os.replace(tmp, ledger_p)
+    except OSError as e:
+        print(f"[경고] 변경 보고 원장 저장 실패({type(e).__name__}) — 다음 메일에 같은 항목이 다시 실릴 수 있음")
+        if 'tmp' in locals() and os.path.exists(tmp):
+            os.remove(tmp)
+    return out
+
+
 def _model_check_line() -> str | None:
     """월간 모델 점검(scripts/model_benchmark_check.py) — 생성 36시간 안이면 4부에 한 줄. 교체는 하지 않음."""
     files = sorted(OPS.glob("model_benchmark_*.json"))
@@ -523,11 +646,22 @@ def _subject(res: dict[str, dict], today: date, totals: list) -> str:
     return f"[Nexus] {head} — {today:%Y-%m-%d}"
 
 
+def _run_starts(res: dict[str, dict]) -> list[datetime]:
+    """작업별 시작 시각 — 기록된 started_at 우선, 없던 시기 결과는 (종료 − 단계 소요 합)으로 추정."""
+    return [datetime.fromisoformat(d["started_at"]) if d.get("started_at") else
+            datetime.fromisoformat(d["finished_at"]) - timedelta(seconds=sum(s.get("seconds", 0) for s in d.get("steps", [])))
+            for d in res.values() if d.get("finished_at")]
+
+
 def build(res: dict[str, dict], today: date) -> dict:
     failed = {j: d for j, d in res.items() if d.get("failed")}
     total = len(res)
     secs = sum(s.get("seconds", 0) for d in res.values() for s in d.get("steps", []))
     times = [datetime.fromisoformat(d["finished_at"]) for d in res.values() if d.get("finished_at")]
+    # 2026-12-12: 시작 시각 = 작업별 (종료 − 단계 소요 합)의 최솟값. 구 코드는 종료 시각의 최솟값을 써서
+    #   05:35에 시작한 수집 작업의 '끝난' 시각(05:50)을 시작으로 표기했다.
+    #   기록된 시작 시각(started_at)이 있으면 그것을 쓰고, 없던 시기의 결과만 추정으로 대신한다.
+    starts = _run_starts(res)
     totals = _total_failures(today)
     subject = _subject(res, today, totals)
     doc: list[tuple[str, str, list[str]]] = []   # (part, sub-headline, lines)
@@ -538,8 +672,9 @@ def build(res: dict[str, dict], today: date) -> dict:
 
     # ── 1. 파이프라인 결과 ───────────────────────────────────────────────────────────────
     P1 = f"1. Results of today's pipeline ({total - len(failed)} of {total} steps)"
-    span = f" ({min(times):%H:%M} to {max(times):%H:%M})" if times else ""
-    lines = [f"The run took {_b(f'{secs / 60:.0f} minutes')}{span}. "
+    wall = (max(times) - min(starts)).total_seconds() / 60 if times else 0
+    span = f" from {min(starts):%H:%M} to {max(times):%H:%M} ({wall:.0f} minutes on the clock)" if times else ""
+    lines = [f"The steps used {_b(f'{secs / 60:.0f} minutes')} of work{span}. "
              + (_b(f"{total - len(failed)} of {total} steps finished") + (f", {_b(len(failed))} failed." if failed else "."))]
     sec(P1, "Summary", lines)
     if failed:
@@ -709,6 +844,10 @@ def build(res: dict[str, dict], today: date) -> dict:
     manual = [k for k, flag, _a, _b2 in (g.get("stale", []) if g else []) if flag.startswith("📥")]
     parts = {
         "Collection": ([f"Collectors with no data: {', '.join(n for n, _ in totals)}."] if totals else [])
+                      + ([f"Frozen by design, not a fault: {', '.join(_cat_en(k) for k, _w in g['frozen'])} stopped on "
+                          "2026-11-19 when the Trading Economics licence ended. Oil substitutes now come from IMF monthly "
+                          "prices and energy from EIA; the Baltic Dry Index has no free source."]
+                         if g and g.get("frozen") else [])
                       + ([f"API keys not configured: {', '.join(keyless)}."] if keyless else []),
         "Processing and cleaning": [f"Manual uploads due: {', '.join(_cat_en(k) for k in manual[:6])}."] if manual else [],
         "Preprocessing": [f"{len([x for x in waiting if x.get('kind') == 'semantic'])} dictionary/ontology batches wait "
@@ -770,9 +909,9 @@ def build(res: dict[str, dict], today: date) -> dict:
         sec("6. Updates since the last report", "Change log",
             [_b("The change log could not be read today; it will be shown in full in the next report.")])
     else:
-        since = [r for r in rows if last is None or str(r.get("date")) > last.isoformat()]
+        since = _unreported(rows, today, last)
         sec("6. Updates since the last report",
-            f"Changes since {last.isoformat() if last else 'the first report'} (code, schedule, models, agents, data sources)",
+            f"Changes not yet reported (last report {last.isoformat() if last else 'none'}; code, schedule, models, agents, data sources)",
             [f"{_b(CAT_EN.get(r.get('category'), r.get('category')))} ({r.get('date')}): {r.get('text')}" for r in since]
             or ["No changes since the last report."])
 

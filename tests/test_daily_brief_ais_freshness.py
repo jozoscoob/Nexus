@@ -43,4 +43,4 @@ def test_brief_shows_captions(ais_frames, base_frames) -> None:
     html = db.build_daily_brief(frames, pd.DataFrame(), [], pd.DataFrame(), "2026-12-07T05:30:00",
                                 "1", "target_ret20")
     assert "원천 기준일: NASA 일사·PAR 2026-07-01" in html
-    assert "선박 위치 관측 없음" in html and "수신 공백일 수 있음" in html
+    assert "선박 위치 관측 없음" in html and "수신 범위 없음(no coverage)" in html and "통항 0척이 아님" in html
