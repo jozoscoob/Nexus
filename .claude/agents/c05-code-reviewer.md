@@ -87,9 +87,9 @@ Assess the PR against the four critical quality dimensions:
 ### 2B — Failure Mode & Exception Checks
 
 - [ ] Exception handling is **explicit** — reject empty `except:` blocks, silent swallows, or bare `except Exception` without re-raising or logging
-- [ ] External service or API calls (Perplexity, TE API, AISstream, USDA FAS, Databento) have **explicit timeout and retry** configurations per `data_pipeline.md` pattern (2s → 4s → 8s → 16s exponential backoff)
+- [ ] External service or API calls (TE API, AISstream, USDA FAS, Databento) have **explicit timeout and retry** configurations per `data_pipeline.md` pattern (2s → 4s → 8s → 16s exponential backoff)
 - [ ] Failure states are **recoverable** or explicitly documented as catastrophic
-- [ ] `BACKFILL_MODE` check present where Perplexity real-time calls would return today-only data
+- [ ] `BACKFILL_MODE` check present where real-time calls (AISstream·GeoIntel) would return today-only data (Perplexity는 2026-12-11 제거)
 - [ ] Empty DataFrame returns handled — no `KeyError` on `.columns` access after `dropna()`
 - [ ] `os.environ.get()` used with fallback for optional keys; no silent `None` passed to API clients
 

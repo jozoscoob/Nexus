@@ -2,6 +2,8 @@
 
     python scripts/codex_prepare.py data       # 공개 데이터 사본 + 전체 요약 통계 + 스테이징 사본
     python scripts/codex_prepare.py semantic   # 비정형 요약·다이제스트·신호 사본
+    python scripts/codex_prepare.py collect|process|analyze   # 단계 검토: 오늘 갱신 산출물 사본(제한 원천은 통계만)
+                                                                # + 생성 코드 경로 + 점검표 (A안 2026-12-11)
 
 codex_work/ (gitignore)
   inputs/   검증 컨테이너에 읽기 전용으로 보임 — 공개 데이터 사본·요약 통계·비정형 입력만
@@ -25,11 +27,67 @@ import pandas as pd
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-from codex_bridge import SEMANTIC_INPUTS, _data_summary  # noqa: E402
 
 WORK = Path(os.environ.get("CODEX_WORK_HOST", str(ROOT / "codex_work")))
 CFG = yaml.safe_load((ROOT / "config" / "codex_data_access.yaml").read_text(encoding="utf-8"))
+
+
+SUMMARY_ASOF_FIELDS = ("event_time", "period_end", "release_time", "available_at", "source_vintage")
+IDENTITY_AXES = ("region_code", "country_code", "hs_code", "lead_days", "valid_date")
+MART_EXCLUDED = ("climate_forecast",)   # build_feature_mart.EXCLUDE_PREFIXES와 동일 — 마트 미투입 층
+# A4(Codex 2026-12-07): indicator_code가 없는 넓은 형식 파일의 중복 키 — 정의 근거는
+# config/codex_known_source_traits.yaml wide_file_dup_keys. 존재하는 열만 키로 씀.
+WIDE_DUP_KEYS = {"customs_import": ("price_date", "hsCode", "hsCd", "country_code", "source_name")}
+
+
+def _file_stats(f: Path, fam: str, now: pd.Timestamp) -> dict:
+    """파일 1개의 구조·품질 통계 — 라이선스 원값은 넘기지 않음."""
+    try:
+        df = pd.read_parquet(f)
+    except Exception as e:  # 손상 파일 — 요약에 표시
+        return {"error": type(e).__name__}
+    cols = list(df.columns)
+    item = {"file": str(f.relative_to(ROOT)).replace("\\", "/"), "rows": int(len(df)), "n_columns": len(cols),
+            "columns": cols[:40],
+            # as-of 5필드 존재를 명시 — 열 목록 절단으로 '필드 없음' 오판이 나지 않게(2026-11-24 첫 서버 검증)
+            "asof_fields_present": [c for c in SUMMARY_ASOF_FIELDS if c in cols],
+            "mart_excluded": fam.startswith(MART_EXCLUDED)}
+    if "indicator_code" in df.columns:
+        item["indicators"] = int(df["indicator_code"].nunique())
+    if "price_date" in df.columns:
+        d = pd.to_datetime(df["price_date"], errors="coerce")
+        item["date_min"], item["date_max"] = str(d.min())[:10], str(d.max())[:10]
+    if "value" in df.columns:
+        item["value_null_rate"] = round(float(df["value"].isna().mean()), 4)
+    if {"indicator_code", "event_time"} <= set(df.columns):
+        # 식별 키 = 지표·시점 + 원천이 따로 둔 축(지역·국가·품목·예보 선행일) — 축을 빼면 정상 행이 중복으로 집계됨
+        key = ["indicator_code", "event_time"] + [c for c in IDENTITY_AXES if c in cols]
+        item["dup_key_columns"] = key
+        item["dup_keys"] = int(df.duplicated(key).sum())
+    elif fam in WIDE_DUP_KEYS:
+        key = [c for c in WIDE_DUP_KEYS[fam] if c in cols]
+        item["dup_key_columns"] = key
+        item["dup_keys"] = int(df.duplicated(key).sum()) if key else None
+    if {"available_at", "event_time"} <= set(df.columns):
+        av = pd.to_datetime(df["available_at"], errors="coerce", utc=True).dt.tz_localize(None)
+        ev = pd.to_datetime(df["event_time"], errors="coerce", utc=True).dt.tz_localize(None)
+        item["available_before_event"] = int((av < ev).sum())
+        item["future_available"] = int((av > now + pd.Timedelta(days=1)).sum())
+    else:
+        item["asof_fields"] = "missing"
+    if len(cols) > 40:   # 넓은 파일(마트 등) — 타깃 열 목록은 따로 보존해 누수 점검 가능하게
+        item["target_columns"] = [c for c in cols if str(c).startswith("target_")]
+    return item
+
+
+def _data_summary() -> dict:
+    """라이선스 원값 없이 파일별 구조·품질 통계만 — Codex에 넘기는 유일한 데이터 정보."""
+    now = pd.Timestamp.now(tz="UTC").tz_localize(None)
+    return {fam: _file_stats(f, fam, now) for fam, f in sorted(_latest_files().items())}
+
+
+SEMANTIC_INPUTS = ["data/processed/unstructured_daily_signals.csv", "reports/market/daily_unstructured_digest_*.md",
+                   "src/semantic/*.yaml", "src/semantic/causal_chains.md", "data/raw/**/Summary/*.md"]
 
 
 def _restricted(path: Path) -> bool:
@@ -270,6 +328,82 @@ def prepare_market() -> dict:
     return manifest
 
 
+
+# ── 단계 검토(수집·정제·분석) — 승인자 결정 2026-12-11 'A안 verifier 일원화'로 codex_bridge에서 이관 ──
+# 산출물(오늘 갱신분) + 그 산출물을 만든 코드 + 단계 점검표. 검증 컨테이너는 /repo/src·scripts·config만 보므로
+# reports/·docker/logs/·data/ 산출물은 사본으로 넘긴다. 제한 원천과 data/gold(라이선스 원천 혼합 마트)는 통계만.
+STAGE_REVIEW: dict[str, dict] = {
+    "collect": {
+        "outputs": ["data/raw/*.parquet", "data/processed/unstructured_daily_signals.csv", "docker/logs/collect_free_*.log"],
+        "code": ["src/pipeline/connectors/*_connector.py", "src/pipeline/asof.py"],
+        "checks": "(a) every collected parquet has price_date, indicator_code, value and the as-of fields "
+                  "event_time/available_at/ingested_at; (b) no duplicate (price_date, indicator_code) rows that would make "
+                  "an as-of join pick an arbitrary value; (c) available_at is never earlier than event_time and never in the "
+                  "future; (d) connector errors are not silently reported as success (empty frames, swallowed exceptions).",
+    },
+    "process": {
+        "outputs": ["data/gold/feature_mart.parquet", "data/gold/feature_contract.yaml", "reports/market/feature_mart_*.md",
+                    "reports/market/data_readiness_*.md", "reports/market/session_close_validation_*.md",
+                    "docker/logs/mart_*.log", "docker/logs/manual_parsers_*.log"],
+        "code": ["src/features/build_feature_mart.py", "src/pipeline/asof.py", "scripts/validate_asof.py",
+                 "scripts/validate_session_close.py", "scripts/data_readiness.py"],
+        "checks": "(a) the feature mart joins each indicator with available_at <= t (no forward-fill from period start); "
+                  "(b) value conflicts fail hard instead of being resolved silently; (c) target columns (target_*) are never "
+                  "used as features; (d) the target series is the CME settlement with time_basis checks. The mart itself is "
+                  "stats-only (licensed sources inside): use its entry in stats.json (columns, target_columns, as-of counts).",
+    },
+    "analyze": {
+        "outputs": ["reports/market/g2_band_backtest_*.md", "reports/g2_preview/g2_preview_latest.html",
+                    "reports/g2_preview/band_method_compare.json", "reports/market/g1_*.md"],
+        "code": ["src/evaluation/band_backtest.py", "scripts/g2_band_method_compare.py", "src/reporting/g2_preview.py",
+                 "src/logistics/route_scenarios.py"],
+        "checks": "(a) walk-forward evaluation uses only information realized by t (calibration pairs with s+h <= t); "
+                  "(b) every number on the G2 page matches its source table or JSON; (c) coverage/width/pinball are computed "
+                  "as documented; (d) page wording makes no probability promise or buy/hold recommendation.",
+    },
+}
+STAGE_MAX_FILES = 60
+STATS_ONLY_DIRS = ("data/gold/",)
+
+
+def _today_files(patterns: list[str]) -> list[Path]:
+    today, out = date.today(), []
+    for pat in patterns:
+        for f in glob.glob(str(ROOT / pat)):
+            if datetime.fromtimestamp(Path(f).stat().st_mtime).date() == today:
+                out.append(Path(f))
+    return sorted(out)
+
+
+def prepare_stage(stage: str) -> dict:
+    """수집·정제·분석 단계 검토 입력 — 오늘 갱신 산출물 사본(제한·마트는 통계만) + 코드 경로 + 점검표."""
+    spec = STAGE_REVIEW[stage]
+    dst = _fresh_dir(WORK / "inputs" / "stage" / stage)
+    _fresh_dir(WORK / "out" / stage)
+    now = pd.Timestamp.now(tz="UTC").tz_localize(None)
+    copied, stats = [], {}
+    for f in _today_files(spec["outputs"])[:STAGE_MAX_FILES]:
+        rel = str(f.relative_to(ROOT)).replace("\\", "/")
+        stats_only = rel.startswith(STATS_ONLY_DIRS) and f.suffix == ".parquet"
+        if stats_only or (f.suffix == ".parquet" and _restricted(f)):
+            stats[rel] = _file_stats(f, re.sub(r"_\d{8}$", "", f.stem), now)
+            continue
+        if any(m.lower() in rel.lower() for m in CFG["restricted"]):
+            continue                                   # 제한 원천 이름이 든 텍스트 산출물은 넘기지 않음
+        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, dst / rel)
+        copied.append(rel)
+    (dst / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1), encoding="utf-8")
+    code = sorted({"/repo/" + str(Path(f).relative_to(ROOT)).replace("\\", "/")
+                   for pat in spec["code"] for f in glob.glob(str(ROOT / pat))})
+    manifest = {"stage": stage, "date": str(date.today()), "checks": spec["checks"],
+                "copied_outputs": copied, "stats_only_outputs": sorted(stats), "code": code}
+    (WORK / "inputs" / f"manifest_{stage}.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1),
+                                                             encoding="utf-8")
+    print(f"[완료] Codex 입력 준비({stage} 단계) — 사본 {len(copied)}건 · 통계만 {len(stats)}건 · 코드 {len(code)}건")
+    return manifest
+
+
 if __name__ == "__main__":
     stage = sys.argv[1] if len(sys.argv) > 1 else ""
     for d in ("inputs", "staging", "out", "queue", "logs"):
@@ -284,5 +418,8 @@ if __name__ == "__main__":
         prepare_summarize()
     elif stage == "market":
         prepare_market()
+    elif stage in STAGE_REVIEW:
+        prepare_stage(stage)
     else:
-        raise SystemExit("[오류] 사용법: codex_prepare.py data|semantic|investigate|summarize|market")
+        raise SystemExit("[오류] 사용법: codex_prepare.py data|semantic|investigate|summarize|market|"
+                         "collect|process|analyze")

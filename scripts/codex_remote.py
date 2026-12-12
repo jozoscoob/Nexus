@@ -1,6 +1,6 @@
 """runner → Codex 검증 컨테이너 호출(SPEC §3.8).
 
-    python scripts/codex_remote.py data | semantic
+    python scripts/codex_remote.py data|semantic|investigate|summarize|market|collect|process|analyze
 
 검증 컨테이너가 없으면(노트북 개발 환경 등) 건너뜀(0). 보고서를 reports/ops/codex_verify_<단계>_<날짜>.md로 옮겨
 실행 요약 메일·실행 보고가 기존 경로에서 읽게 한다.
@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = Path(os.environ.get("CODEX_WORK_HOST", str(ROOT / "codex_work")))
 URL = os.environ.get("CODEX_VERIFIER_URL", "http://codex-verifier:8000")
 TIMEOUT_S = float(os.environ.get("CODEX_REMOTE_TIMEOUT_S", "3600"))
+STAGES = ("data", "semantic", "investigate", "summarize", "market", "collect", "process", "analyze")
 
 
 def main(stage: str) -> int:
@@ -55,6 +56,6 @@ def main(stage: str) -> int:
 
 if __name__ == "__main__":
     s = sys.argv[1] if len(sys.argv) > 1 else ""
-    if s not in ("data", "semantic", "investigate", "summarize", "market"):
-        raise SystemExit("[오류] 사용법: codex_remote.py data|semantic|investigate|summarize|market")
+    if s not in STAGES:
+        raise SystemExit("[오류] 사용법: codex_remote.py " + "|".join(STAGES))
     sys.exit(main(s))

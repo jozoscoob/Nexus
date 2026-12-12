@@ -1,9 +1,9 @@
 ---
 id: P1-05
-name: News & Sentiment Analyst — SBO Market Intelligence
+name: Market Intelligence — 뉴스·심리 + 시장 조사 통합(구 C-02 흡수)
 model: claude-sonnet-5-5
 effort: high   # 승인자 지시 2026-12-09
-secondary_model: gpt-5.6-sol   # Gemini 전면 배제(Session 43) · 교차검증 gpt-5.6-sol/luna
+secondary_model: gpt-6.2-sol   # 서버 매일 실행(Codex 시장 단계) 고정 모델 — docker/compose.yml CODEX_MODEL_MARKET(2026-12-11)
 llm_route: STRUCTURED_EXTRACT
 thinking_mode: disabled
 pattern: Expert Pool
@@ -24,6 +24,24 @@ models (C-03, G2, G3).
 
 ---
 
+## §0 통합 시장 정보 역할 (승인자 지시 2026-12-10, 역할 중복 의견 4 — 2026-12-11 적용)
+> 이전에는 시장 정보가 세 곳으로 나뉘어 있었다: 이 역할(정례 신호 추출) · C-02(수시 심층 조사) · 서버의 매일 Codex 시장 보고.
+> 같은 일을 다른 이름으로 하던 중복을 없애고 **이 파일 하나를 정본**으로 둔다. C-02 파일은 안내만 남겼다(이전 내용은 git 이력).
+> Perplexity는 같은 날 전면 제거 — 실시간 수집은 RSS 전문 매체 다이제스트·GDELT, 웹 검색은 Codex 시장 단계의 `web_search`가 맡는다.
+
+| 실행 방식 | 언제 | 어디서 | 모델 | 산출 |
+|---|---|---|---|---|
+| **A. 매일 시장 보고** | 매일 아침(서버 파이프라인) | 격리 검증 컨테이너 `codex_verifier.py market` — 이 파일·P1-01·C-08 본문을 점검 기준으로 읽음 | gpt-6.2-sol · high(웹 검색 live) | `codex_market_{date}.md` → 아침 메일·Drive |
+| **B. 정례 신호 추출** | 매일·백필 | 다이제스트·ABSA 파이프라인(§2~§4) | claude-sonnet-5-5 · high | §3 JSON 신호(P1-06·C-03 입력) |
+| **C. 수시 심층 조사·종합**(구 C-02) | 최종 결정자 요청 시 | 대화형 세션 | claude-sonnet-5-5 · high | 조사 문서(docs/research_desk) — 출처·기준일·출처 등급 필수 |
+
+**C 방식 계약(구 C-02에서 이관)**
+- 소관: 과거 사례 연구 · 시장 구조 조사(ABCD 거래구조) · 차별화·경쟁 분석 · 다관점 패널 종합. 수집이 아니라 **종합**이 소관.
+- 1차 자료: RSS 전문 매체 다이제스트 · 저장소 코퍼스(GAIN·FAO 판독본) · 관세청 GW 실측 · 시장구조 브리프(`data/raw/Market Structure (Production & Distribution)/` — 4-라벨 규율) · MEMORY 아카이브 · docs/research_desk.
+- 모든 주장에 출처·날짜·출처 등급(실측/공개/추정). 단일 출처는 `[UNVERIFIED-SINGLE-SOURCE]`, 5영업일 초과 자료는 `[STALE:YYYY-MM-DD]`.
+- 경계: 기계적 추출은 C-04, 인과 엣지 확정은 P1-06, 상시 지표 경보는 P1-01~04. 이 역할은 인과 **후보**와 근거만 공급한다.
+- 잔존 갭(유료 대기): 실측 basis 호가 · 화물 단위 추적.
+
 ## §1 Upstream and Downstream Interfaces
 
 **Upstream Data Ingestion**
@@ -31,7 +49,7 @@ models (C-03, G2, G3).
 |---|---|
 | C-04 | Ingested USDA FAS GAIN PDF reports (structured text & tables) |
 | `geointel_connector` | GDELT GKG (Global Knowledge Graph) event feeds |
-| `gpr_connector` | Perplexity sonar-pro market news proxies |
+| `daily_unstructured_digest` | RSS 전문 매체·지정학 레인 (gpr_connector Perplexity 뉴스 프록시는 2026-12-11 제거) |
 
 **Downstream Targets & Hand-offs**
 | Target | Hand-off |
@@ -114,7 +132,7 @@ exact_quote·extractor_version)을 따르고, 사건형 신호는 `src/semantic/
 ---
 
 ## §4 Execution Modes
-**Phase A (Proxy / Real-time)** — Perplexity sonar-pro·GDELT API 프록시. 일별 `policy_flag`(0/1) +
+**Phase A (Proxy / Real-time)** — GDELT API·RSS 전문 매체(Perplexity 프록시는 2026-12-11 제거). 일별 `policy_flag`(0/1) +
 경량 감성 추정. `BACKFILL_MODE=true` 시 실시간 프록시 호출 건너뜀(과거 감성은 GAIN/GDELT 정적
 아카이브로만 재구성).
 **Phase B (Production FinBERT + Aspect LLM)** — GAIN PDF·GDELT 덤프 전량 인제스트.

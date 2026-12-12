@@ -5496,7 +5496,7 @@ media_and_collection_channels:
   impact_target: Signal/Media
   price_direction: CONTEXT
   unit_range: 'articles/day'
-  alert_criteria: 일별 스케줄 편입 금지 — 수동·온디맨드
+  alert_criteria: 2026-12-11 Perplexity 전면 제거 — 채널 폐기(사용 안 함)
   priority: C
   ambiguity_risk: 하
   relations: PROVIDES

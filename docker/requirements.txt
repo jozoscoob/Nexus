@@ -17,7 +17,7 @@ yfinance==0.2.66
 curl_cffi==0.13.0
 pdfplumber==0.11.7
 pytest==8.4.2
-openai==1.51.2   # gpr·production 커넥터 import(Perplexity·OpenAI 호환 클라이언트) — 키 미등록 시에도 import 필요
+openai==1.51.2   # OpenAI 클라이언트(일별 다이제스트 한글 제목·교차검증 등) — Perplexity 경로는 2026-12-11 제거
 Scrapy==2.19.0  # RSS/Atom 수집 전송
 Twisted[tls]==25.5.0  # Scrapy HTTP(S) 호환 범위 내 TLS 지원
 websocket-client==1.8.0  # AISstream 상시 수신기(src/pipeline/connectors/ais_listener.py, 승인 2026-12-01)

@@ -5,7 +5,7 @@
   - 국가별 대두 생산 시계열: FAOSTAT (공개) — AgML-CY-Bench 데이터소스
   - 아르헨티나 지역 농업통계: datos.gob.ar / INDEC (공개)
   - 원산지 농업기상 (6개 지역): NASA POWER API (공개, 키 불필요) — 기온·강수·습도
-  - 원산지·지역 생산 컨텍스트: Perplexity Pro (실시간 작황 등급·생산량 가이던스)
+  (2026-12-11 Perplexity 산지 컨텍스트 제거 — 산지 기상은 NASA POWER·Open-Meteo가 담당)
 범위 제외: USDA FAS PSD 글로벌 수급 → wasde_connector.py 담당 (중복 방지)
 실행 환경: 로컬 Docker(n8n → runner 컨테이너) 또는 GitHub Actions
 참고: github.com/kdmayer/nasa-power-api, github.com/datosgobar, github.com/WUR-AI/AgML-CY-Bench
@@ -13,14 +13,13 @@
 
 from __future__ import annotations
 
+import json
 import os
-import re
 import time
 from datetime import date, timedelta
 
 import httpx
 import pandas as pd
-from openai import OpenAI
 
 # as-of 헬퍼 로드 — 스크립트 직접 실행 시 저장소 루트를 경로에 추가
 import sys as _sys
@@ -31,7 +30,6 @@ from src.pipeline.run_status import report_sources, track  # noqa: E402
 from src.pipeline.http_limits import CircuitOpen, limited_get  # noqa: E402
 
 OUTPUT_DIR = "data/raw"
-PERPLEXITY_MODEL = "sonar-pro"  # MEMORY L-007
 
 # 주요 원산지 좌표 (NASA POWER / 기상 공통)
 # 정본 좌표 표와 정합 — 2026-09-13 (docs/research_desk/_reference/soybean_oil_production_climate.md
@@ -338,63 +336,6 @@ def _power_month(ym: str) -> int | None:
     return month if 1 <= month <= 12 else None
 
 
-def fetch_perplexity_production_regions() -> pd.DataFrame:
-    """Perplexity Pro — 원산지별 생산 컨텍스트 (지역별 작황 등급, 생산량 가이던스)."""
-    api_key = os.environ.get("PERPLEXITY_API_KEY", "")
-    if not api_key:
-        print("[경고] PERPLEXITY_API_KEY 미등록 — 생산지역 컨텍스트 건너뜀")
-        return pd.DataFrame()
-    client = OpenAI(api_key=api_key, base_url="https://api.perplexity.ai")
-    prompt = (
-        "Provide the latest soybean production estimates for major regions: "
-        "U.S. (Iowa, Illinois), Brazil (Mato Grosso, Paraná), Argentina (Córdoba, Santa Fe). "
-        "For each region: crop condition rating (Excellent/Good/Fair/Poor %) and "
-        "latest production estimate in million metric tonnes. "
-        "Format: REGION: [name] | CONDITION: [%Good+Excellent] | PRODUCTION: [MMT] | DATE: [date]"
-    )
-    try:
-        r = client.chat.completions.create(
-            model=PERPLEXITY_MODEL,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        text = r.choices[0].message.content
-        today = date.today().isoformat()
-        rows = []
-        for match in re.finditer(
-            r"REGION:\s*([^|]+)\|[^|]*CONDITION:\s*([0-9]+)[^|]*\|[^|]*PRODUCTION:\s*([0-9.]+)",
-            text, re.IGNORECASE
-        ):
-            region, condition, production = match.groups()
-            rows.append({
-                "price_date":     today,
-                "source_name":    "Perplexity/USDA_NASS_proxy",
-                "indicator_code": f"CROP_CONDITION_{region.strip().replace(' ', '_')}",
-                "region":         region.strip(),
-                "country":        region.strip()[:2],
-                "value":          float(condition),
-                "unit":           "% Good+Excellent",
-            })
-            rows.append({
-                "price_date":     today,
-                "source_name":    "Perplexity/USDA_NASS_proxy",
-                "indicator_code": f"PROD_ESTIMATE_{region.strip().replace(' ', '_')}",
-                "region":         region.strip(),
-                "country":        region.strip()[:2],
-                "value":          float(production),
-                "unit":           "MMT",
-            })
-        if not rows:
-            print(f"[경고] Perplexity 생산지역 파싱 실패. 원문: {text[:200]}")
-            return pd.DataFrame()
-        df = pd.DataFrame(rows)
-        df["price_date"] = pd.to_datetime(df["price_date"])
-        df["ingested_at"] = pd.Timestamp.utcnow()
-        return df
-    except Exception as e:
-        print(f"[경고] Perplexity 생산지역 수집 실패: {e}")
-        return pd.DataFrame()
-
-
 # A-148: ESR 403 대응 — 같은 실행에서 WASDE/PSD는 "X-Api-Key 헤더"로 성공했으나 ESR은 403.
 #        호스트·시기별 인증 헤더 이름이 혼재하므로 wasde_connector의 3방식 체인(A-141a)과
 #        동일 패턴 적용: ①X-Api-Key 헤더 ②API_KEY 헤더 ③?api_key= 쿼리. 성공 방식 1회 로그.
@@ -526,6 +467,7 @@ def fetch_fas_esr_soybean_oil(start_year: int = 2017) -> pd.DataFrame:
 
     rows: list[dict] = []
     schema_logged = False
+    kr_empty: set[tuple[str, int]] = set()
 
     # FAS ESR의 marketYear는 '끝나는 해' 기준(902 대두유 MY2026 = 2025-10~2026-09). 10월부터는 다음 해 라벨의
     # 신 마케팅연도가 시작되므로 올해+1까지 조회한다 — 구 코드는 올해까지만 조회해 2026-10-01 이후가 비었음(2026-11-27 확인)
@@ -535,6 +477,8 @@ def fetch_fas_esr_soybean_oil(start_year: int = 2017) -> pd.DataFrame:
             try:
                 # A-148: 단일 X-Api-Key 고정 → 인증 3방식 체인(_fetch_fas_esr)으로 교체
                 data = _fetch_fas_esr(url, api_key=api_key)
+                if data is not None and not (data if isinstance(data, list) else data.get("data", [])):
+                    kr_empty.add((cmd_code, yr))   # HTTP 정상 + 빈 목록 — 0 채우기 후보(오류·404와 구분)
                 if not data:
                     continue
                 entries = data if isinstance(data, list) else data.get("data", [])
@@ -553,10 +497,71 @@ def fetch_fas_esr_soybean_oil(start_year: int = 2017) -> pd.DataFrame:
     if not rows:
         print("[경고] FAS ESR: 수집된 데이터 없음 — USDA_FAS_API_KEY 등록 또는 엔드포인트 확인")
         return pd.DataFrame()
+    cur_my = date.today().year + (1 if date.today().month >= 10 else 0)
+    for cmd_code, indicator_prefix in COMMODITY_CODES.items():
+        if (cmd_code, cur_my) not in kr_empty:
+            continue
+        try:
+            world = _fetch_fas_esr(f"{FAS_ESR_V2_BASE}/commodityCode/{cmd_code}/allCountries/marketYear/{cur_my}",
+                                   api_key=api_key)
+        except Exception as e:
+            print(f"[경고] FAS ESR 한국 0 채우기 보류 — {cmd_code}/{cur_my} 전 국가 조회 실패: {e}")
+            continue
+        rows.extend(esr_kr_zero_fill(rows, world, cmd_code, indicator_prefix, cur_my))
     df = pd.DataFrame(rows)
     df["price_date"] = pd.to_datetime(df["price_date"], errors="coerce")
     df["ingested_at"] = pd.Timestamp.now("UTC")
     return dedupe_esr_marketing_year_boundary(df.dropna(subset=["value"]))
+
+
+# 승인자 결정 2026-12-10 + Codex(gpt-6.2-sol high) 교차검증 반영: ESR은 한 마케팅연도에 약정이 없는 목적지를
+# 응답에서 아예 뺀다. 한국 조회가 'HTTP 정상 + 빈 목록'이고, 같은 상품·연도의 전 국가 조회가 정상이며 한국이
+# 없을 때만, 전 국가 조회에 실제로 공표된 주에 한해 0을 넣는다. 오류·404·스키마 불일치·전 국가 조회에 한국이
+# 있는 불일치는 채우지 않고 경고(API 장애를 0으로 가리지 않음). 공식 한국 행이 있는 주(경계 주 포함)는 건드리지 않음.
+# release_time = 이 공백을 처음 확인한 시각(원장에 고정) → available_at이 확인 시각보다 이르지 않음(누수 방지).
+ESR_ZERO_NOTE = "ESR 한국 미등재 → 잠정 0(공표 약정 없음, 도착 없음 아님 — 도착은 관세청 기준)"
+ESR_ZERO_LEDGER = _Path(__file__).resolve().parents[3] / "data" / "processed" / "esr_kr_zero_fill_ledger.json"
+
+
+def esr_kr_zero_fill(official: list[dict], world: list | dict | None, cmd_code: str, indicator_prefix: str,
+                     my: int, now: pd.Timestamp | None = None, ledger_path: _Path | None = None) -> list[dict]:
+    entries = world if isinstance(world, list) else (world.get("data", []) if isinstance(world, dict) else [])
+    if not entries:
+        print(f"[경고] FAS ESR 한국 0 채우기 보류 — {cmd_code}/MY{my} 전 국가 응답이 비어 있음")
+        return []
+    if any(str(e.get("countryCode")) == "5800" for e in entries):
+        print(f"[경고] FAS ESR 한국 0 채우기 보류 — {cmd_code}/MY{my} 전 국가 응답에는 한국이 있음(조회 불일치)")
+        return []
+    weeks = sorted({str(e.get(k))[:10] for e in entries for k in ("weekEndingDate",) if e.get(k)})
+    if not weeks:
+        print(f"[경고] FAS ESR 한국 0 채우기 보류 — {cmd_code}/MY{my} 전 국가 응답에 주 날짜 없음(스키마 확인)")
+        return []
+    base = f"ESR_{indicator_prefix.replace('_EXPORT', '')}_KR"
+    have = {(r["indicator_code"], str(r["price_date"])[:10]) for r in official}
+    lp = ledger_path or ESR_ZERO_LEDGER
+    ledger = json.loads(lp.read_text(encoding="utf-8")) if lp.is_file() else {}
+    now = pd.Timestamp(now if now is not None else pd.Timestamp.now("UTC"))
+    stamp = (now.tz_convert("UTC").tz_localize(None) if now.tzinfo else now).isoformat(timespec="seconds")
+    out, changed = [], False
+    for wk in weeks:
+        key = f"{cmd_code}|{my}|{wk}"
+        if key not in ledger:
+            ledger[key] = stamp
+            changed = True
+        for suffix in _ESR_VALUE_KEYS:
+            code = f"{base}_{suffix}"
+            if (code, wk) in have:
+                continue
+            out.append({"price_date": wk, "source_name": "USDA_FAS_ESR", "indicator_code": code, "country": "KOR",
+                        "value": 0.0, "unit": "MT", "market_year": my, "note": ESR_ZERO_NOTE,
+                        "release_time": pd.Timestamp(ledger[key])})
+    if changed:
+        lp.parent.mkdir(parents=True, exist_ok=True)
+        lp.write_text(json.dumps(ledger, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    if out:
+        print(f"[정보] FAS ESR {cmd_code} 한국 MY{my}: 전 국가 공표 {len(weeks)}주 중 미등재 주를 잠정 0으로 채움 "
+              f"({len(out)}행, {min(r['price_date'] for r in out)}~{max(r['price_date'] for r in out)}) — {ESR_ZERO_NOTE}")
+    return out
 
 
 # 승인자 요청 2026-12-03 — Codex가 정한 9개 계열(reports/ops/codex_verify_investigate_2026-12-03.md).
@@ -682,7 +687,6 @@ def run() -> None:
         track("FAOSTAT", fetch_faostat_soybeans()),  # year_start=2020
         track("INDEC", fetch_argentina_indec()),
         track("NASA POWER", fetch_nasa_power_agromet()),  # start_date=2020-01-01
-        track("Perplexity 산지", fetch_perplexity_production_regions()),
         track("FAS ESR 대두유", fetch_fas_esr_soybean_oil()),
         track("FAS ESR 세계", fetch_fas_esr_world()),  # MY2010~ 세계 합계·중국(승인자 2026-12-03)
     ]

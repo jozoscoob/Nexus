@@ -15,7 +15,7 @@ Domain interpretation of G1 variable importance & price signals for soybean oil.
 
 ## Primary Sources
 FRED (FEDFUNDS, CPIAUCSL, DEXBZUS, DEXCHUS, DEXMAUS, VIXCLS) · EIA (Brent) ·
-BOK ECOS (KRW/USD) · USDA PSD (WASDE) · NOAA CPC (ENSO) · Perplexity
+BOK ECOS (KRW/USD) · USDA PSD (WASDE) · NOAA CPC (ENSO) · RSS 전문 매체 다이제스트(2026-12-11 Perplexity 제거)
 
 ## Key Indicators & Alerts
 | Variable | Alert Threshold |

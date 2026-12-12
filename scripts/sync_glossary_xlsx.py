@@ -153,7 +153,7 @@ SOURCE_REGISTRY: dict[str, tuple[str, str, str, str, str]] = {
         "저장소 경로: src/semantic/ontology.yaml (supply_chain)"),
     "GH-DIGEST": (
         "저장소 스크립트", "일별 비정형 다이제스트 (scripts/daily_unstructured_digest.py)",
-        "2026", "Perplexity 실시간 프록시 7분류·RSS 전문 매체 수집·온톨로지 후보 큐",
+        "2026", "실시간 신호 분류·RSS 전문 매체 수집·온톨로지 후보 큐(Perplexity 프록시는 2026-12-11 제거)",
         "저장소 경로: scripts/daily_unstructured_digest.py"),
     "media_source_fallback_design_2026_09_13.md": (
         "저장소 문서", "매체 소스 폴백 설계 (2026-09-13)",

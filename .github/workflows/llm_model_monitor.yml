@@ -11,7 +11,7 @@ on:
 
 jobs:
   check-models:
-    name: "LLM Model Update Check (OpenAI · Gemini · Anthropic · Perplexity)"
+    name: "LLM Model Update Check (OpenAI · Anthropic)"
     runs-on: ubuntu-latest
     permissions:
       issues: write   # 신규 모델 감지 시 Issue 생성
@@ -31,7 +31,6 @@ jobs:
         env:
           OPENAI_API_KEY:      ${{ secrets.OPENAI_API_KEY }}
           ANTHROPIC_API_KEY:   ${{ secrets.ANTHROPIC_API_KEY }}
-          PERPLEXITY_API_KEY:  ${{ secrets.PERPLEXITY_API_KEY }}
         run: python scripts/check_llm_models.py
 
       - name: Upload diff report as artifact

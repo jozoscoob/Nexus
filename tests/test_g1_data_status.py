@@ -31,7 +31,7 @@ def signals_csv(tmp_path: Path) -> Path:
         "category": ["전문 매체", "전문 매체", "해협"],
         "value": [2.0, 1.0, 3.0],
         "note": ["a", "b", "c"],
-        "source_name": ["RSS", "RSS", "Perplexity"],
+        "source_name": ["RSS", "RSS", "legacy_proxy"],
         "appended_at": [now, now, now],
     })
     path = tmp_path / "unstructured_daily_signals.csv"

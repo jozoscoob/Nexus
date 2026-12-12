@@ -34,7 +34,7 @@ SOY_STATES_US = ["IA", "IL", "IN", "MN", "NE"]
 # BDI: Nasdaq Data Link에서 제공한 적 없음 (Baltic Exchange 라이선스 — Bloomberg/Refinitiv 전용)
 # 이 키는 기타 Nasdaq 독점 데이터셋(예: AMTR, ZILL)에만 사용 가능
 # BO=F 대안: yfinance(무료, IP 차단 위험) → 유료는 Databento($5-25/mo), Barchart OnDemand
-# BDI 대안: Perplexity(현행), Trading Economics API($65-200/mo), Baltic Exchange Direct(엔터프라이즈)
+# BDI 대안: Trading Economics API($65-200/mo)·저장소 TE xlsx 사본(현행), Baltic Exchange Direct(엔터프라이즈)
 NASDAQ_BASE = "https://data.nasdaq.com/api/v3/datasets"
 
 

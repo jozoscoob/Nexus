@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""시장구조 브리프 Perplexity Deep Research 교차검증 (A-189 · 조정자 지시 2026-08-19).
+"""시장구조 브리프 OpenAI 교차검증 (A-189 · 조정자 지시 2026-08-19).
+
+2026-12-11 Perplexity 제거: 검증 모델을 sonar-deep-research → OpenAI(GPT_XVERIFY_MODEL)로 교체.
+  OpenAI 채팅 API는 실시간 웹 검색이 없으므로 모델 지식 기준 판정이며 ❓(검증불가)가 늘 수 있음.
 
 대상: data/raw/Market Structure (Production & Distribution)/
       Global Oilseeds & Fats Market Structure_26.08.19.docx
 
-조정자 지시: "Perplexity Deep Research로 파일 내용을 철저히 교차검증하고,
-프로젝트 전 단계에서 이 정보를 염두에 둘 것."
+조정자 지시: "파일 내용을 철저히 교차검증하고, 프로젝트 전 단계에서 이 정보를 염두에 둘 것."
+(원 지시는 Perplexity Deep Research — 2026-12-11 제거로 OpenAI 교차검증으로 대체)
 
 동작: docx 본문을 추출해 5개 주제(수급·한국수입·기업자산·아르헨수출·바이오연료정책)로
-      나눠 sonar-deep-research에 검증 질의 → 주제별 판정을 하나의 보고서로 저장.
+      나눠 OpenAI 모델에 검증 질의 → 주제별 판정을 하나의 보고서로 저장.
       쿼리별 실패는 비치명(부분 보고 저장) — 전 쿼리 실패 시에만 종료코드 1.
 
-⚠️ 비용: sonar-deep-research는 고비용 모델 — 이 스크립트는 수동/1회성 실행 전용
-   (스케줄 편입 금지 — CI-004 크레딧 관리 원칙).
+⚠️ 비용: 이 스크립트는 수동/1회성 실행 전용 (스케줄 편입 금지 — CI-004 크레딧 관리 원칙).
 
 출력: docs/research_desk/2026-08/market_structure_deep_verify_{날짜}.md
 """
@@ -30,8 +32,8 @@ import httpx
 DOCX = Path("data/raw/Market Structure (Production & Distribution)/"
             "Global Oilseeds & Fats Market Structure_26.08.19.docx")
 OUT_DIR = Path("docs/research_desk/2026-08")
-MODEL = "sonar-deep-research"          # L-007: 구 huge — 심층 조사 전용
-API_URL = "https://api.perplexity.ai/chat/completions"
+MODEL = os.environ.get("GPT_XVERIFY_MODEL") or "gpt-5.6"   # cross_verify_gpt.py와 동일 기본값
+API_URL = "https://api.openai.com/v1/chat/completions"
 PER_QUERY_READ_S = 2700                # 1차 실행 실측: 1800s로 2개 주제 ReadTimeout → 45분로 상향
 RETRIES_PER_THEME = 2                  # RemoteProtocolError(서버 절단) 1회 관측 — 재시도
 
@@ -86,7 +88,7 @@ def _extract_docx_text(path: Path) -> str:
     return "\n".join(lines)
 
 
-def _deep_research(client: httpx.Client, key: str, theme: str, claims: str) -> str:
+def _verify_theme(client: httpx.Client, key: str, theme: str, claims: str) -> str:
     last: Exception | None = None
     for attempt in range(1, RETRIES_PER_THEME + 1):
         try:
@@ -107,9 +109,9 @@ def _deep_research(client: httpx.Client, key: str, theme: str, claims: str) -> s
 
 
 def main() -> int:
-    key = os.environ.get("PERPLEXITY_API_KEY", "").strip()
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not key:
-        print("[오류] PERPLEXITY_API_KEY 미설정 — Deep Research 검증 불가")
+        print("[오류] OPENAI_API_KEY 미설정 — 교차검증 불가")
         return 1
     if not DOCX.exists():
         print(f"[오류] 대상 문서 없음: {DOCX}")
@@ -136,9 +138,9 @@ def main() -> int:
     def _flush(sections: list[str], ok: int, fail: int) -> None:
         """주제 1개 끝날 때마다 즉시 저장 — 잡 타임아웃에도 완료분 보존(A-189 보완)."""
         out.write_text(
-            f"# 시장구조 브리프 Deep Research 교차검증 — {date.today()}\n\n"
+            f"# 시장구조 브리프 OpenAI 교차검증 — {date.today()}\n\n"
             f"- **대상**: `{DOCX.name}` (조정자 업로드 · 컷오프 2026-08-19 17:41 KST)\n"
-            f"- **모델**: Perplexity `{MODEL}` · 주제 {len(THEMES)}개 중 판정 {ok} · 실패 {fail}\n"
+            f"- **모델**: OpenAI `{MODEL}`(웹 검색 없음) · 주제 {len(THEMES)}개 중 판정 {ok} · 실패 {fail}\n"
             f"- **지시**: 조정자 2026-08-19 — 브리프 내용의 철저한 교차검증\n\n---\n\n"
             + "\n---\n\n".join(sections), encoding="utf-8")
 
@@ -151,9 +153,9 @@ def main() -> int:
                 print(f"[재개] 보존: {theme}")
                 _flush(sections, ok, fail)
                 continue
-            print(f"[진행] Deep Research: {theme} …", flush=True)
+            print(f"[진행] 교차검증: {theme} …", flush=True)
             try:
-                verdict = _deep_research(client, key, theme, claims)
+                verdict = _verify_theme(client, key, theme, claims)
                 sections.append(f"## {theme}\n\n{verdict}\n")
                 ok += 1
                 print(f"  ✅ 판정 수신 ({len(verdict):,}자)")

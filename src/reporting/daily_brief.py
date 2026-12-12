@@ -131,6 +131,7 @@ _RSS_ORG_KO: dict[str, str] = {
     "RSS_AP_COMMODITIES": "AP 통신(상품·선물)", "RSS_AP_WORLD": "AP 통신(국제)",
     "RSS_REUTERS_GEO": "로이터(지정학)", "RSS_AP_GEO": "AP 통신(지정학)",
 }
+# 구 프록시 출처 표시용 — 수집은 2026-12-11 Perplexity 제거로 중단, 아카이브 과거 행 표기에만 쓰임
 _SOURCE_KO: list[tuple[str, str]] = [
     ("PolicyProxy", "정책 뉴스 요약"), ("GeoEventProxy", "지정학 사건 요약"),
     ("BalticExchange", "운임 시황 요약"), ("HormuzProxy", "해협 위협 요약"),
@@ -195,6 +196,8 @@ def _parse_kv(note: str) -> list[tuple[str, str]]:
         val = re.sub(r"\s*\([^)]*\)\s*$", "", val) if len(val) > 40 else val   # 긴 괄호 부연 제거
         low = val.lower().strip(".")
         val_ko = _VALUE_KO.get(low, val)
+        for a, b in (("MMT", "백만 톤"), ("USc/lb", "센트/파운드")):   # 2026-12-11: 구조화 값의 단위도 한국어로(품질 점검 실패 원인)
+            val_ko = re.sub(rf"(?<![A-Za-z]){re.escape(a)}(?![A-Za-z])", b, val_ko)
         key_ko = _NOTE_KEY_KO.get(key, key.replace("_", " ").title())
         cap = 220 if key_ko in _LONG_VALUE_KEYS else 60          # A-276: 사건·발언 서사는 문장 보존
         out.append((key_ko, val_ko[:cap]))
@@ -384,7 +387,7 @@ _RSS_ORG_EN: dict[str, str] = {   # A-269: 승인자 지시 — 부록 소스명
 def _llm_summary(note: str, indicator: str) -> str | None:
     """선택(기본 off): BRIEF_LLM_SUMMARY=1 이면 산문형 프록시 응답만 1줄 한글 요약(gpt-4o-mini·JSON·캐시·비치명).
 
-    CI-004는 Perplexity 스케줄 편입 금지 규정이라 저촉 없음. 비용 발생 항목 — 결정 대기열(DQ-27) 승인 전 기본 off.
+    입력은 아카이브의 과거 프록시 행(2026-12-11 Perplexity 수집 제거)이다. 비용 발생 항목 — 결정 대기열(DQ-27) 승인 전 기본 off.
     """
     if os.environ.get("BRIEF_LLM_SUMMARY", "0") != "1":
         return None
@@ -991,7 +994,7 @@ def _kw_hits(kws: list[str], blob: str) -> int:
 
 
 def _match_body(text: str) -> str:
-    """매칭용 본문 — 접두 태그([PERPLEXITY-PROXY: …바이오디젤 의무])와 URL을 제거(태그 문구 오적중 차단, A-289)."""
+    """매칭용 본문 — 접두 태그(예: 아카이브 과거 행의 [PERPLEXITY-PROXY: …바이오디젤 의무])와 URL을 제거(태그 문구 오적중 차단, A-289)."""
     return _URL_RE.sub(" ", _PREFIX_TAG_RE.sub("", str(text or "")))
 
 
@@ -1352,15 +1355,24 @@ _SOURCE_BASE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 def _source_base_dates(frames: dict[str, pd.DataFrame]) -> list[tuple[str, str]]:
     """원천 묶음별 최신 관측 기준일(price_date) — 없는 묶음은 생략."""
     latest: dict[str, pd.Timestamp] = {}
+    zero_fill: set[str] = set()
     for df in frames.values():
         if "indicator_code" not in df.columns or "price_date" not in df.columns:
             continue
         codes = df["indicator_code"].astype(str)
         for label, prefixes in _SOURCE_BASE_GROUPS:
-            d = _naive_dates(df.loc[codes.str.startswith(prefixes), "price_date"]).max()
+            sel = codes.str.startswith(prefixes)
+            d = _naive_dates(df.loc[sel, "price_date"]).max()
             if pd.notna(d) and (label not in latest or d > latest[label]):
                 latest[label] = d
-    return [(label, f"{latest[label]:%Y-%m-%d}") for label, _ in _SOURCE_BASE_GROUPS if label in latest]
+                # 승인 2026-12-10: ESR 한국 미등재 주는 잠정 0 — 기준일만 보이면 '도착 없음'으로 읽힐 수 있어 표기
+                notes = df.loc[sel & (_naive_dates(df["price_date"]) == d), "note"] if "note" in df.columns else pd.Series([], dtype=str)
+                if notes.fillna("").astype(str).str.startswith("ESR 한국 미등재").any():
+                    zero_fill.add(label)
+                else:
+                    zero_fill.discard(label)
+    return [(label, f"{latest[label]:%Y-%m-%d}" + (" (잠정 0 — 공표 약정 없음, 도착 없음 아님)" if label in zero_fill else ""))
+            for label, _ in _SOURCE_BASE_GROUPS if label in latest]
 
 
 # A10(Codex 2026-12-07): AIS 수신기(ais_listener) 최신일 위치 메시지 0건 = 수신 공백 — 통항 0척으로 읽지 않게 표기.

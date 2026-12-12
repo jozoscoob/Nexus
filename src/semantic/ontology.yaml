@@ -812,7 +812,7 @@ media_sources:
   - {id: CH-BING,  entity: TERM-180, kind: rss, host: www.bing.com, cost: 무료, rate_limit: 비공식(약 14건 상한), egress: v2.7}
   - {id: CH-RSS,   kind: rss_official, note: 매체 공식 RSS 2.0 직접 수집(10종) — 매체별 entity는 codes.publisher 참조}
   - {id: CH-RAW,   kind: html_section, note: 승인자 원문 섹션 URL — 비브라우저 차단 예상 · 열람용(비치명)}
-  - {id: CH-PPLX,  entity: TERM-191, kind: llm_proxy_on_demand, note: 일별 스케줄 편입 금지 — 수동·온디맨드 요약 전용}
+  - {id: CH-PPLX,  entity: TERM-191, kind: llm_proxy_on_demand, note: 2026-12-11 Perplexity 전면 제거 — 채널 폐기(정책·사건 서술은 RSS 전문 매체 체인이 대체)}
   codes:
   # 공개 RSS가 없는 매체 — 채널 체인(승자 규칙 적용)
   - {code: RSS_REUTERS_COMMODITIES,    publisher: TERM-176, chain: [CH-GNEWS, CH-GDELT, CH-BING, CH-RAW], topic: 대두유·식물성유지·압착·바이오디젤·관세·운임}
@@ -841,11 +841,11 @@ media_sources:
 # 단일 원천: 인과 지도 배지·사전집(DataSource 엔티티)·free_alternatives_inventory_2026_09_14.md가 이 블록을 참조한다.
 # 라벨: CONFIRMED(저장소 실측·공식 페이지) / INFERENCE / DATA GAP(무료 대안 없음)
 data_sources:
-  note: '지표 접두·코드 → 원천·비용·무료 대안·구현 상태. 유료 5종 사용(TE·Databento·Perplexity·OpenAI·Anthropic) + 후보 9종. cost 어휘: 유료(사용) | 유료(후보) | 무료 | 무료(상용 조건 확인)'
+  note: '지표 접두·코드 → 원천·비용·무료 대안·구현 상태. 유료 4종 사용(TE·Databento·OpenAI·Anthropic — Perplexity는 2026-12-11 제거) + 후보 9종. cost 어휘: 유료(사용) | 유료(후보) | 무료 | 무료(상용 조건 확인)'
   items:
   - {id: DS-01, name: Databento GLBX.MDP3 ZL, cost: 유료(사용), indicator_prefixes: [CBOT_BO_CLOSE, CBOT_BO_UTC_], free_alternative: 'CME DataMine 무료 정산 파일(로그인·자정 CT — 라이선스 정합 유일 경로) · yfinance ZL=F(교차검증 계열, 중앙값 괴리 0.1003% — 야후 약관상 자동·상업 수집 위험) · stooq zl.f(약관 미확인)', free_status: 부분 구현(yfinance 교차검증) , label: INFERENCE}
   - {id: DS-02, name: Trading Economics, cost: 유료(사용), indicator_prefixes: [TE_, BDI, CPO], free_alternative: 'BDI: 발틱거래소 정책상 무료 기계 피드 없음(구독·라이선스 필수) — stooq 404·투자 포털 스크래핑 약관 금지 → 저장소 xlsx 사본이 유일 폴백 · CPO: FRED/IMF 월간 프록시 · 유지 4종: 세계은행 핑크 시트(월간·CC BY 4.0)·IMF PCPS(월간) — 일별 밀도 대체 불가', free_status: 부분 구현, label: INFERENCE}
-  - {id: DS-03, name: Perplexity API(실시간 프록시), cost: 유료(사용), indicator_prefixes: [HORMUZ_, SUEZ_, UKRAINE_, ARG_EXPORT_TAX_NEWS, INDIA_DUTY_NEWS, BIODIESEL_MANDATE_NEWS, WASDE_CONSENSUS_SCORE, BCAA, GPR_QUALITATIVE], free_alternative: '뉴스: Google News RSS→GDELT DOC→Bing RSS 3단 체인(구현) — 상업 이용 명시 허용은 GDELT뿐(인용·링크 조건) · 지정학: GDELT 이벤트 점수 · BCAA: 무료 대안 없음(DATA GAP)', free_status: 부분 구현, label: CONFIRMED}
+  - {id: DS-03, name: Perplexity API(실시간 프록시 — 2026-12-11 제거·수집 중단), cost: 제거됨, indicator_prefixes: [HORMUZ_, SUEZ_, UKRAINE_, ARG_EXPORT_TAX_NEWS, INDIA_DUTY_NEWS, BIODIESEL_MANDATE_NEWS, WASDE_CONSENSUS_SCORE, BCAA, GPR_QUALITATIVE], free_alternative: '뉴스: Google News RSS→GDELT DOC→Bing RSS 3단 체인(구현) — 상업 이용 명시 허용은 GDELT뿐(인용·링크 조건) · 지정학: GDELT 이벤트 점수 · 해협: AIS SBO_STRAIT_RISK_COMPOSITE·PortWatch · GPR: GPR_DAILY · BCAA: 무료 대안 없음(DATA GAP)', free_status: 부분 구현, label: CONFIRMED}
   - {id: DS-04, name: OpenAI API(교차검증), cost: 유료(사용), indicator_prefixes: [], free_alternative: 'Qwen3-8B(Apache-2.0) 등 오픈 가중치 CPU 추론(4vCPU 러너 판정 1건 5~15분 추정·품질 열위) · 무료 API 티어(Groq ≤1,000회/일·OpenRouter 50~1,000회/일 — 약관·학습 사용 확인 필요)', free_status: 후보, label: INFERENCE}
   - {id: DS-05, name: Anthropic API(에이전트·모니터), cost: 유료(사용), indicator_prefixes: [], free_alternative: '없음(에이전트 계층) — 모니터 스텝은 오픈 모델 대체 가능', free_status: 후보, label: INFERENCE}
   - {id: DS-06, name: Baltic Exchange BCAA(식물성유지 탱커), cost: 유료(후보), indicator_prefixes: [BCAA], free_alternative: '없음 — BDI 건화물 대리 + 뉴스 프록시(DATA GAP)', free_status: 없음, label: DATA GAP}

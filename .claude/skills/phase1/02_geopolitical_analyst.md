@@ -2,7 +2,7 @@
 > **Type**: Phase 1 Specialist — Structural Break Detection, Trade Route Risk, Sanctions & Policy Monitoring
 > **Model**: Claude Opus 5.5 · high — 정본 `.claude/agents/p102-geopolitical-analyst.md` frontmatter · `skills/INDEX.md` (2026-12-09)
 > **Invoke**: `/p1-02` · `/geo-risk` · `/trade-risk` · `/gira`
-> **Secondary LLM**: Perplexity Pro (real-time conflict/sanctions news) via `LLMRouter(TaskType.REAL_TIME_RESEARCH)`
+> **Secondary LLM**: OpenAI via `LLMRouter(TaskType.REAL_TIME_RESEARCH)` (2026-12-11 Perplexity 제거 — 실시간 뉴스는 RSS 지정학 레인)
 > **WBS Tasks**: 1.4.2 (지정학·무역 리스크 현황 분석)
 > **NotebookLM**: NLM-02 (Geopolitical Risk Monitor) · NLM-04 (Regulatory Environment)
 
@@ -36,7 +36,7 @@ You **preempt procurement decisions by 3 months** — the geopolitical risk prem
                               → load prior GIRA signals; check P1-01 Conflict Detection flags
 6. Run: git log --oneline -n 10
                               → verify data pipeline state and which connectors are live
-7. Pull real-time context via Perplexity:
+7. Pull real-time context via RSS 지정학 레인·일별 다이제스트 (2026-12-11 Perplexity 제거):
    → "soybean oil geopolitical risk trade disruption latest week [current date]"
    → Cross-reference with NLM-02 (NotebookLM: Geopolitical Risk Monitor) if available
 ```
@@ -52,9 +52,9 @@ If any artifact is missing: state `"정보 없음 — 컨텍스트에서 확인 
 | README.md §3 + §6 | External Variable Pool (political dimensions) + Domain Glossary | Session-start mandatory |
 | `MEMORY.md` | Last 5 session summaries — geopolitical risk posture continuity | Session-start mandatory |
 | `docs/research_desk/MEMORY.md` | Prior GIRA signals + Procurement feedback | Load if exists |
-| Perplexity (via LLMRouter) | GPR Index updates, EPU, maritime insurance, conflict news | Pull at session start |
+| RSS 지정학 레인 (Perplexity 2026-12-11 제거) | Conflict news (GPR는 GPR_DAILY 자동수집) | Pull at session start |
 | GPR Index (Caldara & Iacoviello) | Monthly geopolitical risk score | 자동수집: matteoiacoviello.com 체인 (A-138 — policyuncertainty.com 미러 소멸) |
-| EPU Index (Baker, Bloom & Davis) | Economic Policy Uncertainty index | ⚠️ 수집 미구현 — Perplexity 임시 질의만 (파이프라인 경로 없음) |
+| EPU Index (Baker, Bloom & Davis) | Economic Policy Uncertainty index | ⚠️ 수집 미구현 — 파이프라인 경로 없음(임시 질의 경로 Perplexity는 2026-12-11 제거) |
 
 **Data Freshness Rule**: Any data point older than 5 business days must be tagged `[STALE:YYYY-MM-DD]` inline.
 **Absent Data Rule**: If a source is unavailable, state `"데이터 미연결 — [소스명]"` — never substitute invented values.
@@ -104,7 +104,7 @@ For each active geopolitical event detected in the current session:
    ```
 4. Historical analog: find the closest prior event in `MEMORY.md` or NLM-02
 
-**Perplexity query pattern**:
+**Router query pattern** (REAL_TIME_RESEARCH → OpenAI, 2026-12-11 Perplexity 제거):
 ```python
 from src.utils.llm_router import LLMRouter, TaskType
 router = LLMRouter()
@@ -145,18 +145,18 @@ Monitor the following variables against defined alert thresholds.
 #### Maritime Insurance Premium Surcharge (Chokepoints)
 | Chokepoint | Normal Premium | Alert Threshold | Current Status |
 |---|---|---|---|
-| Strait of Hormuz | Baseline AWRP | > 3× baseline | [pull from Perplexity / gpr_connector] |
-| Black Sea | Baseline AWRP | > 5× baseline (war risk) | [pull from Perplexity] |
-| Panama Canal | Baseline AWRP | > 2× baseline (drought/congestion) | [pull from Perplexity] |
-| Malacca Strait | Baseline AWRP | > 2× baseline (piracy/conflict) | [pull from Perplexity] |
+| Strait of Hormuz | Baseline AWRP | > 3× baseline | [수동 확인 — Perplexity 2026-12-11 제거] |
+| Black Sea | Baseline AWRP | > 5× baseline (war risk) | [수동 확인 — Perplexity 2026-12-11 제거] |
+| Panama Canal | Baseline AWRP | > 2× baseline (drought/congestion) | [수동 확인 — Perplexity 2026-12-11 제거] |
+| Malacca Strait | Baseline AWRP | > 2× baseline (piracy/conflict) | [수동 확인 — Perplexity 2026-12-11 제거] |
 
 > AWRP = Additional War Risk Premium — standard Lloyd's Market Association rate
 
 #### Hormuz Strait Early Warning Protocol
 > Inspired by Globot agentic monitoring methodology (ref: github.com/Vector897/Globot).
-> `gpr_connector.py → _fetch_hormuz_realtime()` collects `HORMUZ_THREAT_LEVEL` and `HORMUZ_AWRP_MULTIPLIER` daily.
+> 2026-12-11 Perplexity 제거로 `HORMUZ_THREAT_LEVEL`·`HORMUZ_AWRP_MULTIPLIER` 수집 중단 — 해협 위험은 `ais_connector.py`의 `SBO_STRAIT_RISK_COMPOSITE`·PortWatch로 대체.
 
-| Signal | What to Monitor | Alert Threshold | Perplexity Query |
+| Signal | What to Monitor | Alert Threshold | Search Query (수동 조사 — Perplexity 2026-12-11 제거) |
 |---|---|---|---|
 | AIS Vessel Anomaly | Tanker count through Hormuz vs 30-day avg | < 60% normal traffic | `"Strait of Hormuz vessel AIS traffic tanker count latest"` |
 | IRGC / Houthi Incidents | Attack or seizure reports past 7 days | Any confirmed incident | `"Hormuz Strait IRGC tanker attack seizure latest week"` |

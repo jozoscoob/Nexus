@@ -3,13 +3,13 @@
 입력: docs/research_desk/*.md (또는 인수로 지정한 경로)
 출력:
   - {name}_ko.pdf + {name}_ko.html  (한국어 원본)
-  - {name}_en.pdf + {name}_en.html  (영어 번역 — PERPLEXITY_API_KEY 등록 시 자동 생성)
+  - {name}_en.pdf + {name}_en.html  (영어 번역 — OPENAI_API_KEY 등록 시 자동 생성)
 
 실행: python scripts/generate_research_pdf.py [입력_마크다운_경로] [--lang ko|en|both]
 예시: python scripts/generate_research_pdf.py docs/research_desk/soybean_oil_historical_crisis_analysis.md --lang both
 
 의존성: GitHub Actions — weasyprint + fonts-noto-cjk + markdown2
-번역 의존성: PERPLEXITY_API_KEY 또는 OPENAI_API_KEY 환경변수
+번역 의존성: OPENAI_API_KEY 환경변수 (2026-12-11 Perplexity 경로 제거)
 """
 
 from __future__ import annotations
@@ -148,19 +148,17 @@ def _html_to_pdf(html_content: str, pdf_path: Path) -> bool:
 
 
 def _translate_to_english(md_text: str) -> str | None:
-    """한국어 마크다운 → 영어 번역 (Perplexity sonar-pro 또는 OpenAI API).
+    """한국어 마크다운 → 영어 번역 (OpenAI API — 2026-12-11 Perplexity 경로 제거).
 
     마크다운 포맷(헤더, 테이블, 코드블록, 목록) 완전 보존.
     API 키 미등록 시 None 반환 → 영어 PDF 생성 건너뜀.
     """
-    api_key = os.environ.get("PERPLEXITY_API_KEY") or os.environ.get("OPENAI_API_KEY")
+    api_key = os.environ.get("OPENAI_API_KEY")
     if not api_key:
-        print("[정보] PERPLEXITY_API_KEY / OPENAI_API_KEY 미등록 — 영어 번역 건너뜀")
+        print("[정보] OPENAI_API_KEY 미등록 — 영어 번역 건너뜀")
         return None
 
-    use_perplexity = bool(os.environ.get("PERPLEXITY_API_KEY"))
-    base_url = "https://api.perplexity.ai" if use_perplexity else "https://api.openai.com/v1"
-    model = "sonar-pro" if use_perplexity else "gpt-4o-mini"
+    model = "gpt-4o-mini"
 
     system_prompt = (
         "You are a professional technical translator specializing in commodity trading and supply chain documents. "
@@ -173,7 +171,7 @@ def _translate_to_english(md_text: str) -> str | None:
 
     try:
         from openai import OpenAI  # type: ignore
-        client = OpenAI(api_key=api_key, base_url=base_url)
+        client = OpenAI(api_key=api_key)
         # 8000자 초과 시 분할 처리 (토큰 안전 여유)
         chunks = [md_text[i:i+8000] for i in range(0, len(md_text), 8000)]
         translated_parts = []

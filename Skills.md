@@ -22,7 +22,7 @@ Loading all agent definitions into a single context is a primary cause of **cont
 │   ├── 03_data_scientist.md
 │   ├── 05_code_reviewer.md
 │   ├── 06_eda_agent.md
-│   ├── 07_documentation_agent.md
+│   ├── 07_documentation_visualization.md
 │   └── 08_data_validator.md
 ├── phase1/               ← Foundation: pipelines, variable identification, G1 setup
 │   ├── 01_commodity_analyst.md
@@ -56,7 +56,7 @@ Loading all agent definitions into a single context is a primary cause of **cont
 | ID | Role | Change from Original |
 |---|---|---|
 | C-01 | Senior PM | ✓ Unchanged |
-| C-02 | Market Research & Intelligence Specialist | ✓ Unchanged; designated NotebookLM hub owner |
+| C-02 | Market Research & Intelligence Specialist | ➖ 2026-12-11 P1-05로 통합(NotebookLM 허브 폐기) |
 | C-03 | Data Scientist | ✓ Unchanged; G1/G2/G3 model execution |
 | C-04 | Document Intelligence & MLOps | ↩ Renamed — scope clarified (document extraction + local pipeline operations) |
 | C-05 | Code Reviewer (QA/QC) | ✓ Unchanged; two-pass model (Haiku → Sonnet) |
@@ -148,7 +148,7 @@ notebooklm_response = call_notebooklm_api(
 | **Claude Opus 4.6** | High-stakes strategic reasoning, multi-variable synthesis, final G3 procurement signals | Routine code generation — cost-inefficient |
 | **Claude Sonnet 4.6** | Code generation, standard analysis, report writing, pipeline design | Need real-time web data |
 | **Claude Haiku 4.5** | Pattern matching, style checks, formatting, deterministic rule-following | Complex multi-step reasoning |
-| **Perplexity Pro** | Real-time commodity prices, news, regulatory updates, web-sourced intelligence | Long-document synthesis |
+| ~~**Perplexity Pro**~~ | 2026-12-11 제거 — 실시간 뉴스는 RSS 전문 매체 다이제스트, 조사는 OpenAI 라우팅 | — |
 | **Gemini AI Pro** | Documents > 50 pages, multi-modal (chart + data), 2M-token context tasks | Code generation |
 | **ChatGPT Team** | Structured table extraction, quick arithmetic validation | Complex reasoning or code |
 

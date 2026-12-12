@@ -78,7 +78,7 @@ metrics:
     aspect_category: SBO_General_Trade
     direction_semantics: +는 SBO 가격 상방 압력(수출 호조·압착마진 악화·현물 프리미엄), -는 하방(풍작·수요 둔화)
     aggregation: 일별 문서 평균(Confidence 가중). 동일 사건 중복 기사는 document_id 기준 1회만 반영
-    recommended_sources: [USDA_GAIN, FAO_AMIS, GDELT, Perplexity_sonar-pro]
+    recommended_sources: [USDA_GAIN, FAO_AMIS, GDELT]   # Perplexity_sonar-pro 2026-12-11 제거
     evidence_required: true
     owner_agent: P1-05
     dictionary_terms: [TERM-060, TERM-061]
@@ -144,7 +144,7 @@ metrics:
     aspect_category: Logistics_Shock
     direction_semantics: 1=해협(호르무즈·파나마·수에즈)·항만·운임 충격 발생 → CFR 도착 원가 상방
     aggregation: 일별 OR(하나라도 충격이면 1). 해제 판정은 연속 3일 무신호
-    recommended_sources: [AISstream, GDELT, Perplexity_sonar-pro, Baltic_Exchange]
+    recommended_sources: [AISstream, GDELT, Baltic_Exchange]   # Perplexity_sonar-pro 2026-12-11 제거
     evidence_required: true
     owner_agent: P1-05
     dictionary_terms: [TERM-070, TERM-071, TERM-072]

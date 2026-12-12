@@ -2,7 +2,7 @@
 > **Type**: Phase 1 Specialist — Climate Risk, Anticipatory Actions, Agromet Intelligence
 > **Model**: Claude Opus 5.5 · high — 정본 `.claude/agents/p103-climate-specialist.md` frontmatter · `skills/INDEX.md` (2026-12-09)
 > **Invoke**: `/p1-03` · `/climate` · `/agromet` · `/aa-protocol`
-> **Secondary LLM**: Perplexity Pro (real-time weather events) via `LLMRouter(TaskType.REAL_TIME_RESEARCH)`
+> **Secondary LLM**: OpenAI via `LLMRouter(TaskType.REAL_TIME_RESEARCH)` (2026-12-11 Perplexity 제거 — 웹 검색 없음)
 > **WBS Tasks**: 1.4.3 (기후·작황 리스크 평가) · 1.1.5 (ENSO/기상이상 데이터 파이프라인 감독)
 > **NotebookLM**: NLM-03 (Climate & Crop Outlook)
 

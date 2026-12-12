@@ -1,6 +1,9 @@
 """Codex 검증 — 격리 컨테이너 안에서 실행(SPEC §3.8).
 
-    python scripts/codex_verifier.py data | semantic
+    python scripts/codex_verifier.py data|semantic|investigate|summarize|market|collect|process|analyze
+
+collect·process·analyze(단계 검토)는 2026-12-11 승인자 결정(A안 — verifier 일원화)으로 runner의
+codex_bridge에서 이관됨. 단계별 점검표는 runner의 codex_prepare.STAGE_REVIEW가 manifest_<단계>.json에 담아 넘긴다.
 
 이 컨테이너가 볼 수 있는 것(그 밖의 파일·키·데이터는 마운트되지 않아 존재하지 않음):
   /work/inputs   읽기 전용 — 공개 데이터 사본·전체 요약 통계(제한 원천 포함, 통계만)·비정형 입력
@@ -107,10 +110,13 @@ SUMMARIZE_PROMPT = COMMON + (
     "issue if the text says so; implications for soybean-oil procurement stated as conditional hypotheses, never as "
     "advice; and a short Korean summary (5 lines). For USDA FAS GAIN reports (path contains /GAIN/) also add a "
     "section '## 핵심 내용 (관점별)': 4-8 Korean bullets read through 1-3 relevant analyst perspectives chosen "
-    "from [P1-01 거시·정책] (commodity balance, policy, prices), [P1-02 지정학] (trade measures, sanctions, routes), "
-    "[P1-03 기후] (weather, crop conditions), [P1-04 공급망] (crush, logistics, trade flows), [P1-05 뉴스·심리] "
-    "(market narrative, sentiment) and [C-04 문서] (document reliability, data gaps); start each bullet with its tag "
-    "and end it with a page locator such as (p.3). Then write /work/out/summarize/review.json: a JSON list of "
+    "from [P1-01 거시·정책] (commodity balance, policy, prices), [P1-02 지정학] (trade measures, sanctions, routes "
+    "and chokepoint risk - the only perspective that rates route risk), [P1-03 기후] (weather, crop conditions), "
+    "[P1-04 공급망] (crush, freight cost, trade flows; for route risk cite P1-02 instead of rating it again) and "
+    "[P1-05 뉴스·심리] (market narrative, sentiment); start each bullet with its tag and end it with a page locator "
+    "such as (p.3). Document reliability and data gaps are not a market perspective: put them in ONE line after the "
+    "bullets, '판독 신뢰도: ...' (garbled tables, missing pages, estimates vs official data). "
+    "Then write /work/out/summarize/review.json: a JSON list of "
     "{\"doc\": pdf path, \"kind\": \"needs_approval\"|\"unclear\", \"topic\": short title, \"detail\": what and why, "
     "\"evidence\": page/section} for anything that needs the owner's decision (e.g. a proposed dictionary or ontology "
     "change, a conflict with stored data) or that you could not establish (garbled tables, missing pages, numbers that "
@@ -150,6 +156,20 @@ MARKET_PROMPT = (
 )
 
 
+STAGE_PROMPT = COMMON + (
+    "TASK: stage review for pipeline stage '{stage}'. Read /work/inputs/manifest_{stage}.json first: 'checks' is the "
+    "checklist; copied_outputs are copies of today's outputs under /work/inputs/stage/{stage}/ (read them in full; "
+    "pandas/pyarrow are installed); stats_only_outputs are licensed or mixed files — you only have their statistics "
+    "in /work/inputs/stage/{stage}/stats.json, do not ask for or guess their values; 'code' lists the read-only code "
+    "under /repo that produced them. Inspect outputs and code against every check. Write /work/out/{stage}/"
+    "findings.json: a list of {{\"check\": letter, \"file\": path, \"severity\": \"치명\"|\"높음\"|\"참고\", "
+    "\"finding\": str, \"evidence\": file:line or value}} ([] if nothing is wrong). Then print a Korean markdown "
+    "table to stdout: 파일 | 심각도(치명/높음/참고) | 내용 | 근거(줄·값), and say per check when nothing is wrong. "
+    "Do not modify any file outside /work/out.\n"
+)
+STAGES = ("data", "semantic", "investigate", "summarize", "market", "collect", "process", "analyze")
+
+
 def _codex_ready() -> bool:
     auth = Path(os.environ.get("CODEX_HOME", "/root/.codex")) / "auth.json"
     return bool(shutil.which("codex")) and auth.is_file() and auth.stat().st_size > 0
@@ -166,7 +186,7 @@ def run(stage: str) -> int:
         print(f"[경고] codex CLI 또는 로그인 없음 — {stage} 검증 미실행")
         return 0
     prompt = {"data": DATA_PROMPT, "semantic": SEMANTIC_PROMPT, "investigate": INVESTIGATE_PROMPT,
-              "summarize": SUMMARIZE_PROMPT, "market": MARKET_PROMPT}[stage]
+              "summarize": SUMMARIZE_PROMPT, "market": MARKET_PROMPT}.get(stage) or STAGE_PROMPT.format(stage=stage)
     cmd = ["codex", "exec", "--sandbox", "danger-full-access", "--skip-git-repo-check", "-C", str(WORK)]
     # 단계별 모델 고정은 선택 사항 — 환경변수가 없으면 지금처럼 계정 기본 모델(산출물 무변경). 승인자 지시 2026-12-09
     model = os.environ.get(f"CODEX_MODEL_{stage.upper()}")
@@ -191,6 +211,6 @@ def run(stage: str) -> int:
 
 if __name__ == "__main__":
     s = sys.argv[1] if len(sys.argv) > 1 else ""
-    if s not in ("data", "semantic", "investigate", "summarize", "market"):
-        raise SystemExit("[오류] 사용법: codex_verifier.py data|semantic|investigate|summarize|market")
+    if s not in STAGES:
+        raise SystemExit("[오류] 사용법: codex_verifier.py " + "|".join(STAGES))
     sys.exit(run(s))

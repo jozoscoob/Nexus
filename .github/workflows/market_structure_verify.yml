@@ -1,18 +1,16 @@
-# 시장구조 브리프 Deep Research 교차검증 (A-189 · 조정자 지시 2026-08-19)
+# 시장구조 브리프 교차검증 (A-189 · 조정자 지시 2026-08-19)
 #
-# 조정자 지시: "Global Oilseeds & Fats Market Structure_26.08.19.docx 내용을
-#   Perplexity Deep Research로 철저히 교차검증할 것."
+# 조정자 지시: "Global Oilseeds & Fats Market Structure_26.08.19.docx 내용을 철저히 교차검증할 것."
+# 2026-12-11: Perplexity Deep Research 제거 → OpenAI(GPT_XVERIFY_MODEL) 교차검증으로 교체(웹 검색 없음).
 #
-# 발화: 이 워크플로우 파일 자체의 push(생성 시 1회 자동 실행 — A-046 패턴) + 수동.
-#   sonar-deep-research는 고비용 — 스케줄 편입 금지(CI-004), 재검증은 workflow_dispatch.
-# 샌드박스는 api.perplexity.ai 차단(프록시 403) — Actions 러너가 유일한 실행 표면.
+# 발화: 수동(workflow_dispatch) 전용 — 스케줄 편입 금지(CI-004).
 # 재개(A-184 패턴): 당일 보고서의 판정 완료 주제는 보존 — 실패분만 재실행하므로
 #   재발화가 성공 판정을 재과금하지 않는다. read 타임아웃 45분·주제당 2회 재시도.
 # 3차 발화(2026-08-19): 2차가 잡 시한(150분)에서 취소(광범위 질의 행) —
 #   개선판(장시간 주제 4분할·주제별 증분 저장) 적용 후 재실행.
 # 4차(최종): 3차에서 6/7 판정 — 아르헨 주제만 3회 연속 행 → 2분할 후 마지막 시도.
 
-name: Market Structure Deep Verify (Perplexity)
+name: Market Structure Verify (OpenAI)
 
 on:
   # 2026-11-19: push 자동 발화 해제 — 사내망 우회용 트리거였으며 로컬 runner에서 직접 실행(docs/operations/actions_scope.md).
@@ -31,9 +29,9 @@ concurrency:
 
 jobs:
   deep-verify:
-    name: "Deep Research 교차검증 | 5개 주제"
+    name: "OpenAI 교차검증 | 5개 주제"
     runs-on: ubuntu-latest
-    timeout-minutes: 150          # deep research는 질의당 수 분~수십 분
+    timeout-minutes: 150          # 주제당 질의 — 구 Deep Research 기준 시한 유지
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,9 +45,10 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install httpx
-      - name: Run Deep Research verification
+      - name: Run OpenAI verification
         env:
-          PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GPT_XVERIFY_MODEL: ${{ vars.GPT_XVERIFY_MODEL || 'gpt-5.6-sol' }}
         run: python scripts/verify_market_structure.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Commit verification report
         if: always()
@@ -61,7 +60,7 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add docs/research_desk/2026-08/market_structure_deep_verify_*.md
           git diff --cached --quiet && { echo "스테이징 변경 없음"; exit 0; }
-          git commit -m "docs: 시장구조 브리프 Deep Research 교차검증 판정 ($(date -u +%F)) [A-189]"
+          git commit -m "docs: 시장구조 브리프 OpenAI 교차검증 판정 ($(date -u +%F)) [A-189]"
           git pull --rebase origin main
           git push origin HEAD:main
       - name: Upload report artifact

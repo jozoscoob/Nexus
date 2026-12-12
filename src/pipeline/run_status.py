@@ -31,7 +31,8 @@ _records: ContextVar[list[dict[str, Any]] | None] = ContextVar("nexus_source_rec
 F = TypeVar("F", bound=Callable[..., Any])
 
 
-def record(label: str, rows: int = 0, error: str | None = None, optional: bool = False) -> None:
+def record(label: str, rows: int = 0, error: str | None = None, optional: bool = False,
+           confirmed: bool = False) -> None:
     """원천 1건의 결과를 기록 — report_sources 밖에서 부르면 아무것도 하지 않음.
 
     optional=True: 키 미등록·비활성으로 비는 것이 정상인 보조 원천 — 0행이면 '건너뜀'(경고 아님).
@@ -39,14 +40,16 @@ def record(label: str, rows: int = 0, error: str | None = None, optional: bool =
     sink = _records.get()
     if sink is None:
         return
-    status = "failed" if error else ("ok" if rows > 0 else ("skipped" if optional else "empty"))
+    # confirmed: 원천이 정상 응답했고 '사건 0건'이 실제 관측인 경우(예: USGS 반경 내 지진 없음) — 성공으로 센다(2026-12-11)
+    status = "failed" if error else ("ok" if rows > 0 or confirmed else ("skipped" if optional else "empty"))
     sink.append({"source": label, "status": status, "rows": int(rows),
                  "error": (str(error)[:ERROR_CHARS] if error else None)})
 
 
 def track(label: str, frame: pd.DataFrame, optional: bool = False) -> pd.DataFrame:
     """수집 결과 프레임의 행 수를 기록하고 프레임을 그대로 돌려준다."""
-    record(label, rows=0 if frame is None else len(frame), optional=optional)
+    record(label, rows=0 if frame is None else len(frame), optional=optional,
+           confirmed=bool(frame is not None and frame.attrs.get("confirmed")))
     return frame
 
 

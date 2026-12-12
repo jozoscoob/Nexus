@@ -1,8 +1,8 @@
 # src/semantic/query_templates.yaml — 쿼리 템플릿 (시맨틱 레이어 ④)
 # ERD 매핑(§8): QUERY_TEMPLATE — 보완 항목: 필수 슬롯(required_slots) · 출력 스키마(output_schema)
 #   · 근거 반환 규칙(evidence_return)
-# 목적: Perplexity/GDELT 검색을 고정 템플릿화 → ad-hoc 프롬프트 제거, 재현성 확보.
-# 카테고리별 신뢰 도메인 서브셋(≤20)으로 Perplexity search_domain_filter 상한 회피.
+# 목적: GDELT 등 검색을 고정 템플릿화 → ad-hoc 프롬프트 제거, 재현성 확보.
+# 카테고리별 신뢰 도메인 서브셋(≤20) 유지(구 Perplexity search_domain_filter 상한 기준 — 2026-12-11 Perplexity 제거).
 # 관리: P1-05 · P1-06 · C-02
 version: '2.0'
 updated: 2026-08-11
@@ -13,7 +13,7 @@ defaults:
   output_schema: p105_aspect_evaluation   # .claude/agents/p105-news-sentiment.md §3 JSON 스키마
   evidence_return:                        # ERD §13 - 모든 판단은 원문으로 역추적 가능해야 함
     require_evidence_snippet: true        # verbatim 발췌 필수 — 없으면 점수 폐기(환각 방어)
-    require_source_url: true              # Perplexity citations / GDELT sourceurl
+    require_source_url: true              # GDELT sourceurl / RSS 원문 링크
     require_publish_date: true            # 관측 시점 없는 신호는 저장 금지
     forbid_paraphrase_as_quote: true      # 요약문을 인용으로 표기 금지
   required_slots: [indicator, query, window_days]   # 슬롯 누락 시 실행 거부

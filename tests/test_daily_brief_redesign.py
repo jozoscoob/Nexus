@@ -188,14 +188,6 @@ def test_digest_ko_note_format(monkeypatch) -> None:
     assert dg._is_kv_note("RATE: 22.5% | CHANGE: unchanged | DATE: x") and not dg._is_kv_note("prose only text here")
 
 
-def test_wasde_query_window_and_consensus_unknown() -> None:
-    from datetime import date
-    from src.pipeline.connectors import gpr_connector as g
-    assert g._wasde_query_window(date(2026, 9, 11)) and g._wasde_query_window(date(2026, 9, 16))
-    assert not g._wasde_query_window(date(2026, 9, 27))
-    assert g._extract_value("CONSENSUS: 1,250 million lbs | ACTUAL: 1,300 | SURPRISE_SCORE: -0.4", ("SURPRISE_SCORE",)) == -0.4
-
-
 def test_proxy_change_rule_nan_and_note(tmp_path) -> None:
     """적대 검증 반영: NaN 값은 note 비교, 값이 같아도 사건 서술이 바뀌면 변경."""
     arc = pd.DataFrame([

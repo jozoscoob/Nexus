@@ -62,7 +62,7 @@
 | Category | Source | Connector | Indicator |
 |---|---|---|---|
 | CBOT Futures | CME session/official settlement canonical series | canonical target pipeline | `CBOT_BO_CLOSE` |
-| Geopolitical | Caldara GPR + Perplexity | `gpr_connector.py` | `GPR`, `HORMUZ_THREAT_LEVEL` |
+| Geopolitical | Caldara GPR (Perplexity 2026-12-11 제거) | `gpr_connector.py` | `GPR`, `GPR_DAILY` |
 | AIS Strait Risk | AISstream.io | `ais_connector.py` | `SBO_STRAIT_RISK_COMPOSITE` |
 | GeoIntel | USGS/NOAA/GDELT/FIRMS | `geointel_connector.py` | `GEOINTEL_RISK_COMPOSITE` |
 | Shipping | TE BDI REST / stooq | `shipping_connector.py` | `BDI` |

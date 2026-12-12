@@ -253,9 +253,13 @@ def fetch_gdelt_sbo_events() -> pd.DataFrame:
         try:
             r = limited_get(GDELT_URL, params=params, label=f"GDELT '{query[:30]}'")
             if r.status_code == 429:
-                print(f"[경고] GDELT '{query[:30]}' 재시도 후에도 429 — 건너뜀")
-                continue
+                # 2026-12-11: 서버 주소가 첫 요청부터 429(간격과 무관한 차단) — 나머지 쿼리도 같은 결과라 시간만 쓰므로 중단
+                print(f"[경고] GDELT '{query[:30]}' 재시도 후에도 429 — 나머지 쿼리 중단(서버 주소 요청 제한)")
+                break
             r.raise_for_status()
+            if "limit requests" in r.text[:200].lower():   # 200 응답에 요청 제한 안내문만 오는 경우(ValueError로 보이던 것)
+                print(f"[경고] GDELT '{query[:30]}' 요청 제한 안내문 응답 — 나머지 쿼리 중단(서버 주소 요청 제한)")
+                break
             body = r.json()
             articles = body.get("articles") if isinstance(body, dict) else None
             if not isinstance(articles, list):

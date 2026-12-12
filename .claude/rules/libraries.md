@@ -57,7 +57,7 @@ pulp >= 2.7             # linear/mixed-integer programming
 scipy >= 1.12           # scipy.optimize as fallback
 
 # Multi-LLM Integration (src/utils/)
-openai >= 1.30              # OpenAI API + Perplexity (OpenAI-compatible endpoint)
+openai >= 1.30              # OpenAI API (Perplexity 경로는 2026-12-11 제거)
 google-genai >= 2.0         # Gemini API (⚠ google-generativeai 지원 종료 — MEMORY L-010 참조)
 
 # Model Tracking (로컬)

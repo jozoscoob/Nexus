@@ -12,7 +12,7 @@ skill_file: .claude/skills/phase1/02_geopolitical_analyst.md
 GPR/EPU monitoring, chokepoint early warning, trade policy pivot detection.
 
 ## Primary Sources
-GPR Index (matteoiacoviello.com — A-138 이관) · EPU Index · `gpr_connector.py` (Hormuz·정책뉴스 프록시) · `geointel_connector.py` · Perplexity
+GPR Index (matteoiacoviello.com — A-138 이관) · EPU Index · `gpr_connector.py` (GPR·GPR_DAILY — Hormuz·정책뉴스 프록시는 2026-12-11 Perplexity 제거로 폐지) · `geointel_connector.py` · `ais_connector.py`(해협 위험) · RSS 지정학 레인
 
 ## Key Alerts
 | Signal | Threshold |
@@ -26,7 +26,7 @@ GPR Index (matteoiacoviello.com — A-138 이관) · EPU Index · `gpr_connector
 
 ## Data Gaps
 - (해소) GPR 자동수집: matteoiacoviello.com 체인+xlrd로 연동 완료 (A-138·A-147)
-- EPU Index: **수집 경로 미구현** — Perplexity 임시 질의만 가능(임계 >300은 수집 구현 전까지 참조용)
+- EPU Index: **수집 경로 미구현** — 임시 질의 경로였던 Perplexity는 2026-12-11 제거(임계 >300은 수집 구현 전까지 참조용)
 - Vietnam Decree 72/2026/ND-CP tariff schedule: rate change not yet quantified
 - Indonesia B50 mandate timeline: target year TBD
 
