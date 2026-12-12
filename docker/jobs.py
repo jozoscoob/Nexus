@@ -87,7 +87,6 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
                     [PY, "-m", "src.reporting.g2_preview"]], False),
     # Codex 연동(승인자 도구) — 비정형 크롤러 실행·산출 계약 검증 / 당일 산출물 교차검증. 미설정이면 건너뜀(비치명)
     "codex_crawl": ([[PY, "scripts/codex_bridge.py", "crawl"]], False),
-    "codex_verify": ([[PY, "scripts/codex_bridge.py", "verify"]], False),
     # 시맨틱 레이어 → Obsidian 볼트 보기(data/vault_view/Nexus). 검증 실패 시 내보내지 않음(정본은 YAML)
     "vault_export": ([[PY, "scripts/validate_semantic_layer.py", "--strict"],
                       [PY, "scripts/export_obsidian_vault.py"]], True),
@@ -98,10 +97,14 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
     "g1_report": ([[PY, "src/forecasting/variable_importance_g1.py"]], False),
     # 시연용 빠른 수집 — 해상 경로(PortWatch)·해상 경보 RSS만. 실패해도 저장된 데이터로 이후 단계 진행(비치명)
     "collect_quick": ([[PY, f"src/pipeline/connectors/{c}_connector.py"] for c in ("portwatch", "maritime_alerts")], False),
-    # 단계별 Codex 교차검증(읽기 전용) — 산출물+생성 코드+점검표. codex 미설치·산출물 없음이면 건너뜀(비치명)
-    "codex_verify_collect": ([[PY, "scripts/codex_bridge.py", "verify", "collect"]], False),
-    "codex_verify_process": ([[PY, "scripts/codex_bridge.py", "verify", "process"]], False),
-    "codex_verify_analyze": ([[PY, "scripts/codex_bridge.py", "verify", "analyze"]], False),
+    # 단계별 Codex 교차검증 — 준비는 runner, 실행은 격리 검증 컨테이너(승인자 결정 2026-12-11 A안 verifier 일원화).
+    # 검증 컨테이너 없음·산출물 없음이면 건너뜀(비치명)
+    "codex_verify_collect": ([[PY, "scripts/codex_prepare.py", "collect"],
+                              [PY, "scripts/codex_remote.py", "collect"]], False),
+    "codex_verify_process": ([[PY, "scripts/codex_prepare.py", "process"],
+                              [PY, "scripts/codex_remote.py", "process"]], False),
+    "codex_verify_analyze": ([[PY, "scripts/codex_prepare.py", "analyze"],
+                              [PY, "scripts/codex_remote.py", "analyze"]], False),
     # 최종 산출물: 단계별 성패·소요·산출물 링크를 한 화면으로(reports/ops/pipeline_run_latest.html)
     "run_report": ([[PY, "scripts/pipeline_run_report.py"],
                     [PY, "-m", "scripts.build_terminal"]], False),   # + 대화형 터미널(reports/terminal/nexus_terminal.html)
@@ -109,14 +112,17 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
     # 월간 모델 점검(승인자 지시 2026-12-10 의견 7) — 주간 정비에 붙어 돌고 이번 달 보고가 있으면 건너뜀. 자동 교체 없음
     "model_check": ([[PY, "scripts/model_benchmark_check.py"]], False),
 }
-# 검증 컨테이너 역할(SPEC §3.8): Codex 검증 2개 작업만 노출하고, 자기 API 토큰을 하위 프로세스에 넘기지 않는다
+# 검증 컨테이너 역할(SPEC §3.8): Codex 검증 작업만 노출하고, 자기 API 토큰을 하위 프로세스에 넘기지 않는다
 ROLE = os.environ.get("NEXUS_ROLE", "runner")
 if ROLE == "verifier":
     JOBS = {"codex_verify_data": ([[PY, "scripts/codex_verifier.py", "data"]], False),
             "codex_verify_semantic": ([[PY, "scripts/codex_verifier.py", "semantic"]], False),
             "codex_verify_investigate": ([[PY, "scripts/codex_verifier.py", "investigate"]], False),
             "codex_verify_summarize": ([[PY, "scripts/codex_verifier.py", "summarize"]], False),
-            "codex_verify_market": ([[PY, "scripts/codex_verifier.py", "market"]], False)}
+            "codex_verify_market": ([[PY, "scripts/codex_verifier.py", "market"]], False),
+            "codex_verify_collect": ([[PY, "scripts/codex_verifier.py", "collect"]], False),
+            "codex_verify_process": ([[PY, "scripts/codex_verifier.py", "process"]], False),
+            "codex_verify_analyze": ([[PY, "scripts/codex_verifier.py", "analyze"]], False)}
 REPO = os.environ.get("NEXUS_REPO", "/repo")
 RUNNER_TOKEN = os.environ.get("VERIFIER_TOKEN" if ROLE == "verifier" else "RUNNER_TOKEN", "")
 LOG_DIR = Path(os.environ.get("JOB_LOG_DIR", str(Path(REPO) / "docker" / "logs")))

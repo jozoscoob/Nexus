@@ -2,6 +2,8 @@
 # 새 변경을 배포할 때 맨 위에 한 줄 추가. category: code | schedule | models | agents | data_sources
 # date = 서버 배포일(KST). 메일은 직전 보고일 이후 항목만 싣고, Drive에는 전체를 날짜순 md로 매일 올림.
 changes:
+- {date: 2026-12-11, category: code, text: "Codex 단계 통합 A안(승인자 결정) — 수집·정제·분석 단계 검토를 격리 검증 컨테이너로 옮김. runner는 입력 준비(오늘 갱신 산출물 사본, 유료 원천·마트는 통계만)만 하고 Codex 실행은 검증 컨테이너에서만 함. 이전 runner 경로는 서버에서 파일을 열지 못해 판독 불가였음. codex_bridge.py는 크롤러 계약 검사만 남김"}
+- {date: 2026-12-11, category: models, text: "문서 추출 역할을 Claude Sonnet 5.5 · high로 변경(승인자 지시) — 1차 제안이던 gpt-6.2-sol 대신"}
 - {date: 2026-12-11, category: data_sources, text: "Perplexity 전면 제거(승인자 지시) — 서버에 키가 없어 이미 아무 값도 만들지 않던 경로. 코드·설정·워크플로우·키 이름 삭제, 대체: 지정학 일별 GPR_DAILY, 해협 AIS·PortWatch, 정책·이벤트 뉴스는 RSS 다이제스트와 Codex 시장 보고(글로 제공), 운임 BDI 유지. 사라지는 지표: 호르무즈·홍해 위험 등급, 정책 뉴스 점수 10종, BCAA, 산지 작황 추정"}
 - {date: 2026-12-11, category: models, text: "매일 Codex 검증 5단계 모델을 gpt-6.2-sol · high로 고정(이전에는 계정 기본값). 문서 추출 역할 gpt-6-luna → gpt-6.2-sol(Terminal-Bench 15.2% vs 61.5%). 매월 첫 주간 정비에서 공개 벤치마크 점검 — 후보만 메일 4부에 보고, 자동 교체 없음"}
 - {date: 2026-12-11, category: agents, text: "역할 정리(승인자 지시 의견 1·3·4·6) — 보고·시각화와 문서화를 '문서화·시각화' 하나로, 시장 조사(구 C-02)·뉴스 심리·매일 Codex 시장 보고를 시장 정보 역할 하나로, 경로 위험 평가는 지정학 관점 단독, 코드 리뷰 실행 경로 하나로. GAIN 요약에서 문서 판독 신뢰도는 관점이 아니라 별도 한 줄"}

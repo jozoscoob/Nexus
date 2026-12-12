@@ -1,6 +1,9 @@
 """Codex 검증 — 격리 컨테이너 안에서 실행(SPEC §3.8).
 
-    python scripts/codex_verifier.py data | semantic
+    python scripts/codex_verifier.py data|semantic|investigate|summarize|market|collect|process|analyze
+
+collect·process·analyze(단계 검토)는 2026-12-11 승인자 결정(A안 — verifier 일원화)으로 runner의
+codex_bridge에서 이관됨. 단계별 점검표는 runner의 codex_prepare.STAGE_REVIEW가 manifest_<단계>.json에 담아 넘긴다.
 
 이 컨테이너가 볼 수 있는 것(그 밖의 파일·키·데이터는 마운트되지 않아 존재하지 않음):
   /work/inputs   읽기 전용 — 공개 데이터 사본·전체 요약 통계(제한 원천 포함, 통계만)·비정형 입력
@@ -153,6 +156,20 @@ MARKET_PROMPT = (
 )
 
 
+STAGE_PROMPT = COMMON + (
+    "TASK: stage review for pipeline stage '{stage}'. Read /work/inputs/manifest_{stage}.json first: 'checks' is the "
+    "checklist; copied_outputs are copies of today's outputs under /work/inputs/stage/{stage}/ (read them in full; "
+    "pandas/pyarrow are installed); stats_only_outputs are licensed or mixed files — you only have their statistics "
+    "in /work/inputs/stage/{stage}/stats.json, do not ask for or guess their values; 'code' lists the read-only code "
+    "under /repo that produced them. Inspect outputs and code against every check. Write /work/out/{stage}/"
+    "findings.json: a list of {{\"check\": letter, \"file\": path, \"severity\": \"치명\"|\"높음\"|\"참고\", "
+    "\"finding\": str, \"evidence\": file:line or value}} ([] if nothing is wrong). Then print a Korean markdown "
+    "table to stdout: 파일 | 심각도(치명/높음/참고) | 내용 | 근거(줄·값), and say per check when nothing is wrong. "
+    "Do not modify any file outside /work/out.\n"
+)
+STAGES = ("data", "semantic", "investigate", "summarize", "market", "collect", "process", "analyze")
+
+
 def _codex_ready() -> bool:
     auth = Path(os.environ.get("CODEX_HOME", "/root/.codex")) / "auth.json"
     return bool(shutil.which("codex")) and auth.is_file() and auth.stat().st_size > 0
@@ -169,7 +186,7 @@ def run(stage: str) -> int:
         print(f"[경고] codex CLI 또는 로그인 없음 — {stage} 검증 미실행")
         return 0
     prompt = {"data": DATA_PROMPT, "semantic": SEMANTIC_PROMPT, "investigate": INVESTIGATE_PROMPT,
-              "summarize": SUMMARIZE_PROMPT, "market": MARKET_PROMPT}[stage]
+              "summarize": SUMMARIZE_PROMPT, "market": MARKET_PROMPT}.get(stage) or STAGE_PROMPT.format(stage=stage)
     cmd = ["codex", "exec", "--sandbox", "danger-full-access", "--skip-git-repo-check", "-C", str(WORK)]
     # 단계별 모델 고정은 선택 사항 — 환경변수가 없으면 지금처럼 계정 기본 모델(산출물 무변경). 승인자 지시 2026-12-09
     model = os.environ.get(f"CODEX_MODEL_{stage.upper()}")
@@ -194,6 +211,6 @@ def run(stage: str) -> int:
 
 if __name__ == "__main__":
     s = sys.argv[1] if len(sys.argv) > 1 else ""
-    if s not in ("data", "semantic", "investigate", "summarize", "market"):
-        raise SystemExit("[오류] 사용법: codex_verifier.py data|semantic|investigate|summarize|market")
+    if s not in STAGES:
+        raise SystemExit("[오류] 사용법: codex_verifier.py " + "|".join(STAGES))
     sys.exit(run(s))

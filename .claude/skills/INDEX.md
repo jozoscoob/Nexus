@@ -7,7 +7,7 @@
 
 ## Agent Roster & Model Assignment
 
-> **모델·effort 정본 = 각 에이전트 frontmatter(`.claude/agents/*.md`) + 이 표**(승인자 지시 2026-12-09). 스킬 파일·가이드는 모델을 반복 기재하지 않고 여기를 가리킴. GPT 지정 역할(C-04·C-05)은 Codex CLI로 실행. 선정 근거·월간 점검: `docs/operations/model_selection_procedure_2026_12_11.md`.
+> **모델·effort 정본 = 각 에이전트 frontmatter(`.claude/agents/*.md`) + 이 표**(승인자 지시 2026-12-09). 스킬 파일·가이드는 모델을 반복 기재하지 않고 여기를 가리킴. GPT 지정 역할(C-05)은 Codex CLI로 실행. 선정 근거·월간 점검: `docs/operations/model_selection_procedure_2026_12_11.md`.
 
 ### Tier 0 — Common Agents (Active Across All Phases)
 
@@ -16,7 +16,7 @@
 | C-01 | Senior PM | `common/01_senior_pm.md` | Claude Sonnet 5.5 · high | — | Orchestration, WSJF prioritization, Korean status reports |
 | C-02 | ~~Market Research Specialist~~ → **P1-05로 통합**(2026-12-11) | `common/02_market_research.md`(안내) | — | — | 수시 심층 조사는 P1-05 C 방식 |
 | C-03 | Data Scientist | `common/03_data_scientist.md` | Claude Opus 5.5 · high | — | G1/G2/G3 model execution, statistical analysis |
-| C-04 | Document Intelligence & Infrastructure | `.claude/agents/c04-document-intelligence.md` | GPT-6.2 Sol (gpt-6.2-sol) · high (2026-12-11 luna→sol, 벤치마크 기준) | — | PDF/Excel ingestion (MinerU·opendataloader), local Docker pipelines (n8n), GitHub Actions |
+| C-04 | Document Intelligence & Infrastructure | `.claude/agents/c04-document-intelligence.md` | Claude Sonnet 5.5 · high (승인자 지시 2026-12-11) | — | PDF/Excel ingestion (MinerU·opendataloader), local Docker pipelines (n8n), GitHub Actions |
 | C-05 | Code Reviewer (QA/QC) | `common/05_code_reviewer.md` | GPT-6.2 Sol (gpt-6.2-sol) · high | — | Style/security/correctness gating (fast, deterministic) |
 | C-06 | EDA Agent | `common/06_eda_agent.md` | Claude Opus 5.5 · medium | — (Gemini 배제, C-012) | Statistical profiling, anomaly flagging |
 | C-07 | Documentation & Visualization (문서화·시각화 — 2026-12-11 통합) | `common/07_documentation_visualization.md` | Claude Sonnet 5.5 · medium | — | 브리프·메일·화면, MEMORY·운영 문서 |
@@ -100,7 +100,8 @@ Domain analysis P1-01~04 / 통계(C-03)   → Claude Opus 5.5 · high
 EDA(C-06) / 데이터 품질(C-08)          → Claude Opus 5.5 · medium
 PM(C-01) / 뉴스(P1-05) / 온톨로지(P1-06) → Claude Sonnet 5.5 · high
 보고·시각화(C-07)                     → Claude Sonnet 5.5 · medium
-시장 조사(C-02) / 문서 추출(C-04)        → GPT-6 Luna (gpt-6-luna) · high — Codex CLI
+문서 추출(C-04)                       → Claude Sonnet 5.5 · high (2026-12-11 승인자 지시)
+시장 조사(구 C-02)                     → 시장 정보(P1-05)로 통합
 코드 리뷰(C-05)                       → GPT-6.2 Sol (gpt-6.2-sol) · high — Codex CLI
 Real-time market research 보조        → OpenAI REAL_TIME_RESEARCH 라우팅 (2026-12-11 Perplexity 제거)
 (2026-12-09 승인자 지시 — Gemini 배제 유지)

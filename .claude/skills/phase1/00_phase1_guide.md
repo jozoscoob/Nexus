@@ -14,7 +14,7 @@
 |---|---|---|---|---|
 | **C-01** | Senior PM | Claude Sonnet 5.5 · high | 전체 오케스트레이션 | `common/01_senior_pm.md` |
 | **C-02** | 시장 조사 → P1-05로 통합(2026-12-11) | Claude Sonnet 5.5 · high | 1.4.1 (시장 인텔리전스) | `.claude/agents/p105-news-sentiment.md` §0 |
-| **C-04** | 데이터·ML 인프라 엔지니어 | GPT-6 Luna (gpt-6-luna) · high | 1.1.x, 1.2.x | `.claude/agents/c04-document-intelligence.md` |
+| **C-04** | 데이터·ML 인프라 엔지니어 | Claude Sonnet 5.5 · high | 1.1.x, 1.2.x | `.claude/agents/c04-document-intelligence.md` |
 | **C-07** | 문서화·시각화 | Claude Sonnet 5.5 · medium | 1.1.9, 1.2.6, 1.3.5, 1.4.7 | `common/07_documentation_visualization.md` |
 | **C-08** | 데이터 품질 검증자 | Claude Opus 5.5 · medium | 1.1.8, 1.2.5 | `common/08_data_validator.md` |
 | **C-06** | EDA 에이전트 | Claude Opus 5.5 · medium | 1.3.1~1.3.4 | `common/06_eda_agent.md` |

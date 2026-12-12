@@ -1,9 +1,9 @@
 ---
 id: C-04
 name: Document Intelligence & ML Infrastructure Engineer
-model: gpt-6.2-sol   # 2026-12-11 luna→sol(Terminal-Bench 15.2% vs 61.5% — model_selection_procedure_2026_12_11.md). Codex CLI(-m)로 실행
+model: claude-sonnet-5-5   # 승인자 지시 2026-12-11(luna 15.2% → Sonnet 5.5 · high 적용). 경위: model_selection_procedure_2026_12_11.md
 effort: high
-provider: openai
+provider: anthropic
 llm_route: STRUCTURED_EXTRACT
 thinking_mode: disabled
 pattern: Expert Pool
