@@ -79,7 +79,12 @@ DATA_PROMPT = COMMON + (
     "If you can fix a data problem, write the corrected file to the SAME relative path under "
     "/work/staging/public and record it. OUTPUT FILES: (1) /work/out/data/proposals.json — a JSON list of "
     "objects {\"file\": <path relative to public/>, \"problem\": str, \"fix\": str, \"severity\": "
-    "\"치명\"|\"높음\"|\"참고\", \"staging_written\": true|false, \"reason_ko\": one Korean sentence on why this matters, \"purpose_ko\": one Korean sentence on what the fix achieves}; use [] if none. (2) optional code patches as "
+    "\"치명\"|\"높음\"|\"참고\", \"staging_written\": true|false, \"reason_ko\": one Korean sentence on why this matters, \"purpose_ko\": one Korean sentence on what the fix achieves}; use [] if none. "
+    "A code-path finding from check (d) that has no data file to correct goes in the SAME list as "
+    "{\"kind\": \"code\", \"file\": <path relative to /repo, e.g. src/pipeline/x.py>, \"problem\", \"fix\", \"severity\", "
+    "\"staging_written\": false, \"reason_ko\", \"purpose_ko\"} — never attach it to a dataset path; code items are "
+    "reported only and never enter the apply queue. All listed fields are required and must be non-empty text "
+    "(staging_written is a boolean). (2) optional code patches as "
     "unified diffs in /work/out/data/patches/*.diff. Finally print a Korean markdown table to stdout: "
     "파일 | 심각도(치명/높음/참고) | 내용 | 근거(통계 키·코드 줄·행 예시).\n"
 )
@@ -261,6 +266,8 @@ _FINDING_KEYS = {"collect": ("check", "file", "severity", "finding", "evidence")
                  "process": ("check", "file", "severity", "finding", "evidence"),
                  "analyze": ("check", "file", "severity", "finding", "evidence")}
 _SEM_ITEM_KEYS = ("id", "proposal", "evidence_file", "evidence_quote")
+# 데이터 제안 필수 문자열 필드 — 지시문 OUTPUT FILES와 같게(5차 검토 9번)
+_DATA_TEXT_KEYS = ("file", "problem", "fix", "reason_ko", "purpose_ko")
 
 
 def _outputs_valid(stage: str, out: Path, manifest: dict) -> tuple[bool, str]:
@@ -273,7 +280,7 @@ def _outputs_valid(stage: str, out: Path, manifest: dict) -> tuple[bool, str]:
     for f in out.glob("*.json"):
         try:
             parsed[f.name] = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError):               # UnicodeDecodeError는 ValueError 하위
             return False, f"{f.name} JSON 형식 오류"
 
     def _text(v) -> bool:
@@ -283,9 +290,12 @@ def _outputs_valid(stage: str, out: Path, manifest: dict) -> tuple[bool, str]:
         if not isinstance(items, list):
             return False, "proposals.json 없음·목록 아님"
         for x in items:                              # [null]·{} 등이 '제안 없음'으로 통과하지 않게
-            if not (isinstance(x, dict) and _text(x.get("file")) and x.get("severity") in _SEV
-                    and isinstance(x.get("staging_written"), bool) and _text(x.get("problem"))):
-                return False, "proposals.json 항목 형식 오류(file·problem·severity·staging_written 필수)"
+            if not (isinstance(x, dict) and all(_text(x.get(k)) for k in _DATA_TEXT_KEYS)
+                    and x.get("severity") in _SEV and isinstance(x.get("staging_written"), bool)
+                    and x.get("kind", "data") in ("data", "code")
+                    and not (x.get("kind") == "code" and x["staging_written"])):
+                return False, ("proposals.json 항목 형식 오류(" + "·".join(_DATA_TEXT_KEYS)
+                               + "·severity·staging_written 필수, 코드 지적은 staging_written=false)")
     if stage in _FINDING_KEYS:
         items = parsed.get("findings.json")
         if not isinstance(items, list):              # 지시문 계약과 같게 목록만(12-13 3차 검토 5번)
@@ -301,12 +311,12 @@ def _outputs_valid(stage: str, out: Path, manifest: dict) -> tuple[bool, str]:
         import yaml                                # 필수 의존성 — 없으면 예외로 실패(존재만으로 통과시키지 않음)
         try:
             sem = yaml.safe_load(y.read_text(encoding="utf-8"))
-        except yaml.YAMLError as e:
+        except (yaml.YAMLError, UnicodeDecodeError, OSError) as e:
             return False, f"proposals.yaml 형식 오류({type(e).__name__})"
         keys = ("entity_proposals", "causal_chain_proposals", "mapping_gaps")
         if not isinstance(sem, dict) or not all(isinstance(sem.get(k), list) for k in keys):
             return False, "proposals.yaml에 세 목록 키(" + ", ".join(keys) + ")가 모두 있어야 함"
-        if not all(isinstance(x, dict) and all(x.get(k) not in (None, "") for k in _SEM_ITEM_KEYS)
+        if not all(isinstance(x, dict) and all(_text(x.get(k)) for k in _SEM_ITEM_KEYS)
                    for k2 in keys for x in sem[k2]):
             return False, "proposals.yaml 항목 형식 오류(" + "·".join(_SEM_ITEM_KEYS) + " 필수)"
     if stage == "summarize":
@@ -323,7 +333,10 @@ def _outputs_valid(stage: str, out: Path, manifest: dict) -> tuple[bool, str]:
             md = out / (str(d.get("text_file", "")).removesuffix(".txt") + ".md")
             if not md.is_file():
                 return False, f"{md.name} 없음"
-            first = md.read_text(encoding="utf-8").removeprefix("\ufeff").splitlines()[:1]   # 실제 첫 줄
+            try:
+                first = md.read_text(encoding="utf-8").removeprefix("\ufeff").splitlines()[:1]   # 실제 첫 줄
+            except (OSError, UnicodeDecodeError) as e:
+                return False, f"{md.name} 판독 실패({type(e).__name__})"
             label = first[0].removeprefix("분야:").strip() if first and first[0].startswith("분야:") else ""
             if label not in allowed:
                 return False, f"{md.name} 첫 줄 분야 라벨 없음·분류표 밖"
@@ -350,14 +363,25 @@ def _restore_previous(stage: str, state: dict, manifest: dict) -> bool:
     saved, out = STATE / stage / "out", WORK / "out" / stage
     if not saved.is_dir() or not (saved / "report.md").is_file():
         return False
-    ok, why = _outputs_valid(stage, saved, manifest)   # 저장본이 아니라 이번 매니페스트로 확인(4차 검토 6번)
+    try:                                         # 캐시 읽기·디코딩·형식 오류는 캐시 없음으로(5차 검토 9번)
+        ok, why = _outputs_valid(stage, saved, manifest)   # 저장본이 아니라 이번 매니페스트로 확인(4차 검토 6번)
+        prev = (saved / "report.md").read_text(encoding="utf-8")
+    except Exception as e:   # noqa: BLE001
+        ok, why = False, f"캐시 판독 실패 {type(e).__name__}"
     if not ok:                                   # 손상·누락된 캐시는 복원하지 않고 재검토(12-13 검토 5번)
         print(f"[경고] {stage}: 저장된 직전 결과가 유효하지 않음({why}) — 복원하지 않고 다시 검토")
         return False
+    staging = out.with_name(f"{out.name}.restore")
+    shutil.rmtree(staging, ignore_errors=True)
+    try:                                         # 복사를 다 끝낸 뒤에만 교체 — 실패하면 캐시 없음으로(6차 검토)
+        shutil.copytree(saved, staging)
+    except (OSError, shutil.Error) as e:
+        shutil.rmtree(staging, ignore_errors=True)
+        print(f"[경고] {stage}: 직전 결과 복사 실패({type(e).__name__}) — 복원하지 않고 다시 검토")
+        return False
     shutil.rmtree(out, ignore_errors=True)
-    shutil.copytree(saved, out)
+    staging.rename(out)
     (out / RESTORED_MARK).write_text(str(state.get("date", "")), encoding="utf-8")
-    prev = (out / "report.md").read_text(encoding="utf-8")
     (out / "report.md").write_text(
         f"# Codex 검증 — {stage} · {date.today()}\n\n**재검토 생략**: 입력 사본·코드·지시문·모델 설정이 "
         f"{state.get('date', '직전')} 성공 검토와 같아 Codex를 다시 실행하지 않음(토큰 절감). 아래는 그 검토 결과임. "

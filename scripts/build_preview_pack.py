@@ -15,6 +15,7 @@ import json
 import re
 import sys
 from datetime import date
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -27,15 +28,14 @@ _EXT_LINK = re.compile(r"<link\b[^>]*\bhref\s*=\s*[\"']?(?:https?:)?//[^>]*>", r
 _EXT_SCRIPT = re.compile(r"<script\b[^>]*\bsrc\s*=\s*[\"']?(?:https?:)?//[^>]*>\s*</script>", re.I)
 _EXT_IMPORT = re.compile(r"@import\s+url\(\s*[\"']?(?:https?:)?//[^)]*\)\s*;?", re.I)
 # 지운 뒤에도 남으면 실패 — 자원 태그의 주소 속성은 data:·#(문서 안)만 허용(상대 경로도 요청이므로 실패),
-# CSS url()·@import도 같음(12-13 4차 검토 11번: 상대 자원·poster·srcset·따옴표 @import 누락 보완)
-_RES_TAG = re.compile(r"<(?:img|iframe|frame|source|video|audio|embed|object|script|link|use|image|input|track)\b[^>]*>",
-                      re.I)
-_RES_ATTR = re.compile(r"\b(src|href|data|xlink:href|srcset|poster|background)\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)",
-                       re.I)
+# CSS url()·@import도 같음(12-13 4차 검토 11번). 5차 검토 12번: 정규식 대신 HTML 구문 분석기(html.parser)로
+# 실제 태그·속성(문자 참조 해석 후)만 보고, CSS는 이스케이프를 풀어 검사한다.
+_RES_TAGS = {"img", "iframe", "frame", "source", "video", "audio", "embed", "object", "script", "link", "use",
+             "image", "input", "track", "base", "feimage"}
+_RES_ATTRS = {"src", "href", "data", "xlink:href", "srcset", "imagesrcset", "poster", "background", "codebase"}
 _CSS_URL = re.compile(r"url\(\s*([\"']?)(?!data:|#)[^)\s\"']", re.I)
 _CSS_IMPORT = re.compile(r"@import\b", re.I)
-_META_REFRESH = re.compile(r"<meta\b[^>]*http-equiv\s*=\s*[\"']?refresh", re.I)    # 자동 이동(5차 검토 12번)
-_CSP_META = re.compile(r"<meta\b[^>]*http-equiv\s*=\s*[\"']?Content-Security-Policy", re.I)
+_CSS_ESC = re.compile(r"\\([0-9a-fA-F]{1,6}\s?|.)", re.S)
 CSP = ("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; font-src data:; "
        "style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; "
        "form-action 'none'; base-uri 'none'\">")
@@ -46,15 +46,106 @@ def _local_only(value: str) -> bool:
     return v == "" or v.startswith("#") or v.lower().startswith("data:")
 
 
+def _srcset_urls(value: str) -> list[str]:
+    """srcset 후보 문법(HTML 표준): 공백 건너뜀 → 공백 아닌 연속 문자가 URL(끝 쉼표는 구분자) →
+    설명자는 다음 쉼표까지. data: URL 안의 쉼표를 후보 구분으로 오인하지 않는다."""
+    urls, i, n = [], 0, len(value)
+    while i < n:
+        while i < n and (value[i].isspace() or value[i] == ","):
+            i += 1
+        start = i
+        while i < n and not value[i].isspace():
+            i += 1
+        url = value[start:i]
+        if url.endswith(","):
+            url = url.rstrip(",")
+        else:
+            while i < n and value[i] != ",":      # 설명자(1x·100w)
+                i += 1
+        if url:
+            urls.append(url)
+    return urls
+
+
+def _css_unescape(css: str) -> str:
+    def one(m: re.Match) -> str:
+        t = m.group(1)
+        if re.fullmatch(r"[0-9a-fA-F]{1,6}\s?", t):
+            try:
+                return chr(int(t.strip(), 16))
+            except (ValueError, OverflowError):
+                return "\ufffd"
+        return t
+    return _CSS_ESC.sub(one, css)
+
+
+class _Scan(HTMLParser):
+    """실제 태그만 본다 — 주석·스크립트 본문·텍스트 속 글자는 태그가 아님."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.bad: str | None = None
+        self.head_end: int | None = None          # 첫 <head> 시작 태그 끝 위치(문자 오프셋)
+        self.css: list[str] = []
+        self._style = False
+        self._lines: list[int] = []
+        self._seen_other = False                  # <html> 밖의 다른 시작 태그를 이미 봤는지
+
+    def scan(self, doc: str) -> "_Scan":
+        self._lines = [0]
+        for k, ch in enumerate(doc):
+            if ch == "\n":
+                self._lines.append(k + 1)
+        self.feed(doc)
+        self.close()
+        return self
+
+    def _fail(self, what: str) -> None:
+        if self.bad is None:
+            self.bad = what[:120]
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        a: dict[str, str] = {}
+        for k, v in attrs:                        # 중복 속성은 브라우저처럼 첫 값만(6차 검토)
+            a.setdefault(k.lower(), v or "")
+        if tag == "head" and self.head_end is None and not self._seen_other:
+            # 문서 머리는 다른 태그보다 앞선 첫 <head>뿐 — textarea·본문 속 '<head>' 글자는 머리가 아님(6차 검토)
+            line, col = self.getpos()
+            self.head_end = self._lines[line - 1] + col + len(self.get_starttag_text() or "")
+        if tag not in ("html", "head"):
+            self._seen_other = True
+        if tag == "meta" and a.get("http-equiv", "").strip().lower() == "refresh":
+            self._fail(f"<meta http-equiv=refresh> 자동 이동 {a.get('content', '')}")
+        if tag in _RES_TAGS:
+            for name, val in a.items():
+                if name not in _RES_ATTRS:
+                    continue
+                vals = _srcset_urls(val) if name in ("srcset", "imagesrcset") else [val]
+                if not all(_local_only(v) for v in vals):
+                    self._fail(f"<{tag} {name}={val}>")
+        for name, val in a.items():               # style 속성 + SVG 표시 속성(filter·fill·mask 등)의 url()
+            if name == "style" or (name not in ("href", "xlink:href") and "url" in _css_unescape(val).lower()):
+                self.css.append(val)
+        self._style = tag == "style"
+
+    handle_startendtag = handle_starttag
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "style":
+            self._style = False
+
+    def handle_data(self, data: str) -> None:
+        if self._style:
+            self.css.append(data)
+
+
 def _leftover(doc: str) -> str | None:
-    for m in _RES_TAG.finditer(doc):
-        for name, val in _RES_ATTR.findall(m.group(0)):
-            vals = [c.strip().split()[0] for c in re.split(r",\s+", val.strip("\"'")) if c.strip()] \
-                if name.lower() == "srcset" else [val]
-            if not all(_local_only(v) for v in vals):
-                return m.group(0)[:120]
-    m = _CSS_URL.search(doc) or _CSS_IMPORT.search(doc) or _META_REFRESH.search(doc)
-    return doc[m.start():m.start() + 120] if m else None
+    sc = _Scan().scan(doc)
+    if sc.bad:
+        return sc.bad
+    css = _css_unescape("\n".join(sc.css))
+    m = _CSS_URL.search(css) or _CSS_IMPORT.search(css)
+    return css[m.start():m.start() + 120] if m else None
 
 
 def make_self_contained(doc: str) -> str:
@@ -67,13 +158,14 @@ def make_self_contained(doc: str) -> str:
 
 
 def add_csp(doc: str) -> str:
-    """브라우저가 남은 요청을 막도록 콘텐츠 보안 정책을 <head> 맨 앞에 넣는다(정규식 검사의 2차 방어선)."""
-    if _CSP_META.search(doc):                      # 실제 CSP meta 요소가 있을 때만 생략(본문 글자 무시)
-        return doc
-    m = re.search(r"<head\b[^>]*>", doc, re.I)
-    if not m:
+    """묶음 정책을 실제 <head> 시작 태그 바로 뒤에 항상 넣는다(다른 CSP가 있어도 — 여러 정책은 모두 적용되므로
+    더 좁아질 뿐 넓어지지 않음). 이미 같은 정책이 맨 앞에 있으면 그대로(멱등)."""
+    pos = _Scan().scan(doc).head_end
+    if pos is None:
         raise ValueError("[오류] <head> 태그 없음 — 보안 정책을 넣을 위치를 찾지 못함")
-    return doc[:m.end()] + "\n" + CSP + doc[m.end():]
+    if doc[pos:].lstrip().startswith(CSP):
+        return doc
+    return doc[:pos] + "\n" + CSP + doc[pos:]
 
 
 def ensure_document(doc: str) -> str:

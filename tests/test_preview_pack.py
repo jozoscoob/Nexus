@@ -101,3 +101,34 @@ def test_round5_csp_refresh_srcset_date_host():
         bp.check_url("https:///nohost")
     with pytest.raises(ValueError):
         bp.build("2026-02-30", Path("unused"), {})
+
+
+def test_round5_syntax_aware_scan():
+    """5차 검토 12번 보완 — 구문 분석 기반: 주석·본문 속 CSP는 정책 아님, 문자 참조·CSS 이스케이프 우회 차단."""
+    for doc in ('<html><head><!-- <meta http-equiv="Content-Security-Policy" content="x"> --></head><body></body></html>',
+                '<html><head></head><body><meta http-equiv="Content-Security-Policy" content="img-src *"></body></html>'):
+        out = bp.add_csp(doc)
+        assert out.index("<head>") < out.index(bp.CSP) < out.index("</head>") and bp.add_csp(out) == out
+    for bad in ('<img src="&#x68;ttps://x.org/a.png">',                 # 문자 참조로 감춘 외부 주소
+                "<style>@im\\port 'x.css';</style>",                     # CSS 이스케이프
+                '<div style="background:u\\72l(x.png)"></div>',           # style 속성 + 이스케이프
+                '<body><meta http-equiv="Refresh" content="0;url=https://x.org"></body>',
+                '<img srcset="data:image/png;base64,AA 1x,b.png 2x">'):  # 쉼표 뒤 공백 없는 두 번째 후보
+        with pytest.raises(ValueError):
+            bp.make_self_contained(f"<html><head></head><body>{bad}</body></html>")
+    ok = '<img srcset="data:image/svg+xml,%3Csvg%3E,a 1x">'             # data: URL 안 쉼표는 후보 구분 아님
+    bp.make_self_contained(f"<html><head></head><body>{ok}</body></html>")
+    bp.make_self_contained('<body><p>url(rel.png) 본문 글자는 요청 아님</p><a href="https://x.org">링크</a></body>')
+
+
+def test_round6_head_duplicate_attr_svg_url():
+    """6차 검토 — 본문 속 '<head>' 글자 위치에 넣지 않음, 중복 속성은 첫 값, SVG 표시 속성 url() 검사."""
+    with pytest.raises(ValueError):
+        bp.add_csp('<body><textarea><head></textarea></body>')
+    for bad in ('<meta http-equiv="refresh" http-equiv="x" content="0">',
+                '<img src="https://x.org/a.png" src="data:,">',
+                '<svg><rect filter="url(https://x.org/f.svg#a)"/></svg>',
+                '<svg><a><rect filter="u\\72 l(f.svg#a)"/></a></svg>'):
+        with pytest.raises(ValueError):
+            bp.make_self_contained(f"<html><head></head><body>{bad}</body></html>")
+    bp.make_self_contained('<svg><rect filter="url(#blur)"/></svg>')

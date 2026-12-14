@@ -211,7 +211,7 @@ def test_apply_aborts_when_real_file_changed_after_rule_check(tmp_path, monkeypa
                                     encoding="utf-8")
     monkeypatch.setattr(ca, "ROOT", root)
     monkeypatch.setattr(ca, "BACKUP", tmp_path / "bak")
-    monkeypatch.setattr(ca.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 0, "stdout": ""})())
+    monkeypatch.setattr(ca.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 0, "stdout": "[결과] 통과\n[통과] ok"})())
     with pytest.raises(SystemExit):
         ca.main("P1", False)
     assert real.read_bytes() == b"swapped"
@@ -238,7 +238,7 @@ def test_apply_aborts_when_queued_copy_differs_from_gate_check(tmp_path, monkeyp
         "staged_sha256": hashlib.sha256(b"fixed").hexdigest()}]), encoding="utf-8")
     monkeypatch.setattr(ca, "ROOT", root)
     monkeypatch.setattr(ca, "BACKUP", root / "bak")
-    monkeypatch.setattr(ca.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 0, "stdout": ""})())
+    monkeypatch.setattr(ca.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 0, "stdout": "[결과] 통과\n[통과] ok"})())
     with pytest.raises(SystemExit):
         ca.main("P1", False)
     assert real.read_bytes() == b"orig"

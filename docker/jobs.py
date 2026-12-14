@@ -173,18 +173,22 @@ def run_job(name: str) -> tuple[int, dict]:
     started_at = time.strftime("%Y-%m-%dT%H:%M:%S")      # 실제 시작 시각(메일 시작 시각 표기용 — 2026-12-12)
     # 작업 실행 ID — 같은 실행의 단계끼리만 결과를 주고받게 한다(규칙 검사 보고서가 이전 실행 것이면 무효, 12-13)
     run_env = {**CHILD_ENV, "NEXUS_JOB_RUN_ID": f"{name}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"}
+    # 중단된 Codex 적용(교체 후 큐 기록 전 중단)이 있으면 어떤 작업보다 먼저 되돌린다 — 다른 작업이
+    # 확정되지 않은 원본을 읽지 않게(12-14 7차 검토). 복구가 판단 불가로 멈추면 작업을 시작하지 않는다.
+    steps = [[sys.executable, "scripts/codex_apply.py", "--recover"], *steps]
     with log_path.open("w", encoding="utf-8") as log:
-        for argv in steps:
+        for i, argv in enumerate(steps):
             t0 = time.time()
             proc = subprocess.run(argv, cwd=REPO, capture_output=True, text=True, env=run_env)
             log.write(f"$ {' '.join(argv)}\n{proc.stdout}{proc.stderr}\n")
             results.append({"step": " ".join(argv[1:]), "returncode": proc.returncode,
                             "seconds": round(time.time() - t0, 1),
                             "tail": _tail(proc.stdout + proc.stderr)})
-            if proc.returncode != 0 and stop_on_fail:
+            if proc.returncode != 0 and (stop_on_fail or i == 0):
                 break
     failed = [r["step"] for r in results if r["returncode"] != 0]
-    status = 500 if failed and stop_on_fail else 200
+    recover_failed = bool(results) and results[0]["returncode"] != 0
+    status = 500 if failed and (stop_on_fail or recover_failed) else 200
     body = {"job": name, "failed": failed, "log": str(log_path), "steps": results,
             "started_at": started_at, "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     if name.startswith("collect"):

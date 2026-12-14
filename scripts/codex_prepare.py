@@ -202,12 +202,24 @@ def _rule_results(copied: dict[str, str | None] | None = None) -> dict:
         return {**base, "note": "규칙 검사 보고서가 이번 작업 실행의 것이 아님(실행 ID 불일치·없음)"}
     conns = rep.get("connectors")
     sha_ok = lambda v: v is None or (isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) is not None)  # noqa: E731
+
+    def _cov_ok(c: dict) -> bool:
+        """검사 범위 필드 형식(5차 검토 8번): 파일을 실제로 읽은 행은 checks_done이 목록이어야 하고(null 불가),
+        value_range_columns는 있으면 문자열 목록이어야 함(문자열·스칼라를 글자 단위로 펼치지 않게)."""
+        cd, vr = c.get("checks_done"), c.get("value_range_columns")
+        needs = "file" in c and c.get("status") != "READ_ERROR"
+        if needs and not isinstance(cd, list):
+            return False
+        if "checks_done" in c and not (isinstance(cd, list) and all(x in RULE_CHECK_IDS for x in cd)):
+            return False
+        if "value_range_columns" in c and not (isinstance(vr, list) and all(isinstance(x, str) for x in vr)):
+            return False
+        return True
     if (not isinstance(conns, list) or not isinstance(rep.get("overall_status"), str)
             or not all(isinstance(c, dict) and c.get("status") in RULE_STATUSES and sha_ok(c.get("sha256"))
                        # 파일 행은 차원 점수 필수 — 파일 없는 집계 행(필수 산출물 누락 등)만 생략 가능, 있으면 형식 검사
                        and (isinstance(c.get("dimensions"), dict) or ("file" not in c and "dimensions" not in c))
-                       and (c.get("checks_done") is None or (isinstance(c["checks_done"], list)
-                                                            and all(x in RULE_CHECK_IDS for x in c["checks_done"])))
+                       and _cov_ok(c)
                        for c in conns)):
         return {**base, "note": "규칙 검사 보고서 형식 오류(필수 필드·상태값·해시 형식)"}
     rows = []
@@ -215,14 +227,14 @@ def _rule_results(copied: dict[str, str | None] | None = None) -> dict:
         rel = _raw_rel(c.get("file", ""))
         dims = c.get("dimensions") or {}
         sha = c.get("sha256")
-        if copied is not None and rel is not None and rel in copied and copied[rel] != sha:
-            sha = None            # Codex에 넘긴 사본이 규칙이 본 내용과 다름 — 이 판정은 수정본에 쓰지 않음
+        if copied is not None and (rel is None or copied.get(rel) is None or copied[rel] != sha):
+            sha = None            # 사본 해시가 없거나 규칙이 본 내용과 다름 — 검사 범위를 Codex에 넘기지 않음(5차 검토 8번)
         # 해시가 없거나(읽기 실패·사본 불일치) READ_ERROR면 규칙이 그 바이트를 검사했다고 볼 수 없음 → 범위 비움
         # (Codex가 직접 검사 — 4차 검토 5번). 판정(status) 자체는 그대로 확정이다.
         done = sorted(set(c.get("checks_done") or [])) if sha and c["status"] != "READ_ERROR" else []
         row = {"connector": str(c.get("connector", "")), "file": rel, "status": c["status"],
                "dq_score": c.get("dq_score"), "sha256": sha, "checks_done": done,
-               "value_range_columns": ([str(x) for x in c.get("value_range_columns") or [] if isinstance(x, str)]
+               "value_range_columns": (sorted(set(c.get("value_range_columns") or []))
                                        if "value_range" in done else []),
                "failing_dimensions": sorted(str(k) for k, v in dims.items()
                                             if isinstance(v, (int, float)) and v < 0.7)}

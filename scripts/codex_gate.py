@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -24,6 +25,9 @@ import pandas as pd
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:          # 공용 as-of 판정(src.pipeline.asof)을 쓰기 위해
+    sys.path.insert(0, str(ROOT))
+TS_COLS = ("event_time", "release_time", "available_at")
 WORK = Path(os.environ.get("CODEX_WORK_HOST", str(ROOT / "codex_work")))
 CFG = yaml.safe_load((ROOT / "config" / "codex_data_access.yaml").read_text(encoding="utf-8"))["gate"]
 OPS = ROOT / "reports" / "ops"
@@ -38,13 +42,51 @@ def _check(real_p: Path | bytes, new_p: Path) -> tuple[list[str], dict]:
     for c in ("event_time", "release_time", "available_at", "source_vintage"):
         if c in real.columns and c not in new.columns:
             fails.append(f"as-of 필드 삭제: {c}")
-    if {"available_at", "event_time"} <= set(new.columns):
-        av = pd.to_datetime(new["available_at"], errors="coerce", utc=True)
-        ev = pd.to_datetime(new["event_time"], errors="coerce", utc=True)
-        if int((av < ev).sum()):
-            fails.append(f"available_at<event_time {int((av < ev).sum())}행")
-        if int((av > pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=1)).sum()):
-            fails.append("미래 available_at")
+    # 시각 계약(5차 검토 7번): 해석 불가·새로 생긴 결측은 NaT로 바뀌어 아래 비교를 빠져나가므로 먼저 막는다
+    ts_new, ts_real = {}, {}
+    for c in TS_COLS:
+        if c not in new.columns:
+            continue
+        nv = ts_new[c] = pd.to_datetime(new[c], errors="coerce", utc=True)
+        bad = int((nv.isna() & new[c].notna()).sum())
+        if bad:
+            fails.append(f"{c} 해석 불가 {bad}행")
+        if c in real.columns:
+            rv = ts_real[c] = pd.to_datetime(real[c], errors="coerce", utc=True)
+            if len(rv) == len(nv):           # 같은 행 위치에서 값이 결측으로 바뀐 행(결측을 다른 행으로 옮겨도 잡힘)
+                moved = int((nv.isna().to_numpy() & rv.notna().to_numpy()).sum())
+                if moved:
+                    fails.append(f"{c} 새 결측 {moved}행")
+            elif int(nv.isna().sum()) > int(rv.isna().sum()):
+                fails.append(f"{c} 결측 증가 {int(rv.isna().sum())}→{int(nv.isna().sum())}행")
+    if "available_at" in ts_new:
+        # 허용 예외는 장중 1일 지연(다음 날 00:00 UTC)뿐 — 지금 기준 다음 UTC 자정을 넘으면 미래 값
+        limit = pd.Timestamp.now(tz="UTC").normalize() + pd.Timedelta(days=1)
+        fut = int((ts_new["available_at"] > limit).sum())
+        if fut:
+            fails.append(f"미래 available_at {fut}행(다음 UTC 자정 초과)")
+    if {"available_at", "event_time"} <= set(ts_new):
+        from src.pipeline.asof import leak_inversions   # 전망 행 예외는 게이트 공용 판정과 같게
+        # 시간대가 다른 값끼리 비교되지 않게 UTC로 맞춘 사본으로 판정(6차 검토)
+        utc = new.assign(**{c: v.dt.tz_localize(None) for c, v in ts_new.items()})
+        if "ingested_at" in new.columns:
+            utc["ingested_at"] = pd.to_datetime(new["ingested_at"], errors="coerce", utc=True).dt.tz_localize(None)
+        inv = int(leak_inversions(utc).sum())
+        if inv:
+            fails.append(f"available_at<event_time {inv}행")
+        # 전망 예외는 수정본의 ingested_at에 기대므로, 예외 없이 본 역전이 원본에 없던 행에 새로 생기면 실패
+        # (같은 길이면 행 위치별, 아니면 개수 — 예외 악용 차단, 6·7차 검토)
+        strict_new = (ts_new["available_at"] < ts_new["event_time"]).to_numpy()
+        if {"available_at", "event_time"} <= set(ts_real):
+            strict_real = (ts_real["available_at"] < ts_real["event_time"]).to_numpy()
+        else:
+            strict_real = None
+        if strict_real is not None and len(strict_real) == len(strict_new):
+            added = int((strict_new & ~strict_real).sum())
+            if added:
+                fails.append(f"역전 행 새로 생김 {added}행(전망 예외 포함)")
+        elif int(strict_new.sum()) > (int(strict_real.sum()) if strict_real is not None else 0):
+            fails.append(f"역전 행 증가 → {int(strict_new.sum())}행(전망 예외 포함)")
     ratio = abs(len(new) - len(real)) / max(len(real), 1)
     info.update(rows_before=len(real), rows_after=len(new))
     if ratio > CFG["max_row_change_ratio"]:
@@ -65,7 +107,8 @@ def _check(real_p: Path | bytes, new_p: Path) -> tuple[list[str], dict]:
 
 # 표시용 게이트 문구(승인자 지시 2026-12-07 — 쉬운 말로)
 NO_FILE = "확인할 파일 변경 없음(지적만)"
-GATE_LABEL = {"통과": "수정본 확인 통과", "불통과": "수정본 확인 실패", NO_FILE: NO_FILE}
+CODE_ONLY = "코드 지적(적용 대상 아님)"
+GATE_LABEL = {"통과": "수정본 확인 통과", "불통과": "수정본 확인 실패", NO_FILE: NO_FILE, CODE_ONLY: CODE_ONLY}
 
 
 def _auto_ok(item: dict) -> bool:
@@ -144,6 +187,8 @@ def _risk_ko(item: dict) -> str:
         cols = ", ".join(item.get("columns_changed") or []) or "확인 안 된"
         return (f"실제 데이터 {n if n is not None else '일부'}행({cols} 열)이 바로 바뀌어 다음 마트·G1 산출에 "
                 "반영됨 — 적용 전 백업이 남아 되돌릴 수 있음")
+    if item.get("kind") == "code":
+        return "데이터를 바꾸지 않는 코드 지적 — 승인·적용 대상이 아니며 코드 수정과 재검증이 필요함"
     if item.get("gate") == "불통과":
         return "수정본이 검증을 통과하지 못해 적용하면 데이터 계약(열·as-of·규모)이 깨질 수 있음 — 적용 대상 아님"
     return "Codex가 수정본을 만들지 않아 바로 적용할 대상이 없음 — 코드 수정 후 재검증이 필요함"
@@ -340,7 +385,7 @@ def track_rule_proposals(props: list[dict], today: str, queue: Path, record: boo
             rp = p.get("rule_proposal")
             if (isinstance(rp, dict) and isinstance(rp.get("name"), str) and rp["name"].strip()
                     and isinstance(rp.get("families", []), list)):     # 형식이 틀린 제안은 기록하지 않음
-                rows.append({"date": today, "id": f"{today}-D{i}", "name": _norm(rp["name"]),
+                rows.append({"date": today, "id": p.get("_id") or f"{today}-D{i}", "name": _norm(rp["name"]),
                              "logic": rp.get("logic", ""), "threshold": rp.get("threshold", ""),
                              "families": rp.get("families", []), "file": p.get("file", "")})
     cutoff = (date.fromisoformat(today) - timedelta(days=RULE_WINDOW_DAYS - 1)).isoformat()
@@ -394,8 +439,7 @@ def main() -> int:
         real_p = (raw_root / rel).resolve()
         return (real_p.is_relative_to(raw_root) and real_p.relative_to(raw_root).as_posix() == rel
                 and real_p.is_file())
-    # 규칙 제안 이력에는 경로·형식 검사를 통과한 제안만 관측으로 기록(4차 검토 7번)
-    candidates = track_rule_proposals([p for p in props if _path_ok(p.get("file"))], today, queue, record=fresh)
+    tracked: list[dict] = []     # 경로 검사를 통과한 데이터 제안 — 원래 ID 그대로 이력에 기록(5차 검토 10번)
     taken = {x.get("id") for x in pending} | {x.name for x in queue.glob("*") if x.is_dir()}
     for i, p in enumerate(props, 1):
         pid, k = f"{today}-D{i}", 1
@@ -403,6 +447,13 @@ def main() -> int:
             k += 1
             pid = f"{today}-D{i}-{k}"
         taken.add(pid)
+        if p.get("kind") == "code":
+            # 코드 경로 지적(데이터 검토 (d)) — 데이터 파일에 붙이지 않고 기록만, 큐에는 절대 올리지 않음
+            results.append({"id": pid.replace("-D", "-C", 1), "kind": "code", "file": str(p.get("file", ""))[:200],
+                            "gate": CODE_ONLY, "problem": p.get("problem", ""), "fix": p.get("fix", ""),
+                            "severity": p.get("severity", ""), "reason_ko": p.get("reason_ko", ""),
+                            "purpose_ko": p.get("purpose_ko", "")})
+            continue
         rel = p.get("file") if isinstance(p.get("file"), str) else ""
         real_p = (raw_root / rel).resolve() if valid_rel(rel) else raw_root
         # 제출 경로 형식을 정규화 전에 검사하고, 정규화한 경로가 같아야 함 — 링크·'..'·선행 '/'로 다른 곳을 가리키지 않게
@@ -410,6 +461,7 @@ def main() -> int:
             results.append({"id": pid, "kind": "data", "file": rel, "gate": "불통과",
                             "reasons": ["경로가 정규 상대경로가 아니거나 data/raw·큐 밖·실제 파일 없음 — 큐에 올리지 않음"]})
             continue
+        tracked.append({**p, "_id": pid})
         item = {"id": pid, "kind": "data", "file": rel, "problem": p.get("problem", ""), "fix": p.get("fix", ""),
                 "severity": p.get("severity", ""), "reason_ko": p.get("reason_ko", ""),
                 "purpose_ko": p.get("purpose_ko", "")}
@@ -453,6 +505,8 @@ def main() -> int:
                     print(f"[정보] {pid}: 자동 적용 보류 — {item['rule_note']}")
                 pending.append({**item, "status": "승인 대기"})
         results.append(item)
+    # 규칙 제안 이력에는 경로·형식 검사를 통과한 제안만 관측으로 기록(4차 검토 7번)
+    candidates = track_rule_proposals(tracked, today, queue, record=fresh)
     sem_p = WORK / "out" / "semantic" / "proposals.yaml"
     # 시맨틱은 별도 작업이 만든다 — 그 작업의 성공 증명(같은 산출물 해시)이 있을 때만 소비. 승인 대상일 뿐 자동 적용 없음.
     sem_raw = _read(sem_p)

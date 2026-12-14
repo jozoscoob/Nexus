@@ -171,7 +171,16 @@ def test_output_schema_rejects_null_items_and_dict_findings(tmp_path):
     assert v._outputs_valid("data", out, {})[0] is False
     ok = [{"file": "a.parquet", "problem": "p", "severity": "참고", "staging_written": False}]
     (out / "proposals.json").write_text(json.dumps(ok, ensure_ascii=False), encoding="utf-8")
+    assert v._outputs_valid("data", out, {})[0] is False          # fix·reason_ko·purpose_ko 누락(5차 검토 9번)
+    ok = [{**ok[0], "fix": "f", "reason_ko": "이유", "purpose_ko": "목적"}]
+    (out / "proposals.json").write_text(json.dumps(ok, ensure_ascii=False), encoding="utf-8")
     assert v._outputs_valid("data", out, {})[0] is True
+    code = [{**ok[0], "kind": "code", "file": "src/pipeline/x.py"}]   # 코드 지적 형식(5차 검토 10번)
+    (out / "proposals.json").write_text(json.dumps(code, ensure_ascii=False), encoding="utf-8")
+    assert v._outputs_valid("data", out, {})[0] is True
+    (out / "proposals.json").write_text(json.dumps([{**code[0], "staging_written": True}], ensure_ascii=False),
+                                        encoding="utf-8")
+    assert v._outputs_valid("data", out, {})[0] is False          # 코드 지적은 수정본을 쓸 수 없음
     (out / "findings.json").write_text("{}", encoding="utf-8")
     assert v._outputs_valid("process", out, {})[0] is False
     (out / "findings.json").write_text("[{}]", encoding="utf-8")                              # 빈 객체 항목
@@ -187,6 +196,22 @@ def test_output_schema_rejects_null_items_and_dict_findings(tmp_path):
     (out / "proposals.yaml").write_text("entity_proposals: [null]\ncausal_chain_proposals: []\nmapping_gaps: []\n",
                                         encoding="utf-8")
     assert v._outputs_valid("semantic", out, {})[0] is False
+    for bad_id in ("true", "'  '", "[1]"):                          # id·근거는 비어 있지 않은 문자열만
+        (out / "proposals.yaml").write_text(
+            f"entity_proposals: [{{id: {bad_id}, proposal: p, evidence_file: f, evidence_quote: q}}]\n"
+            "causal_chain_proposals: []\nmapping_gaps: []\n", encoding="utf-8")
+        assert v._outputs_valid("semantic", out, {})[0] is False, bad_id
+    (out / "proposals.yaml").write_bytes(b"entity_proposals: [\xff]\n")   # 잘못된 UTF-8 → 예외 없이 무효
+    assert v._outputs_valid("semantic", out, {})[0] is False
+
+
+def test_undecodable_cache_is_cache_miss(verifier):
+    """캐시 판독·디코딩 오류는 예외가 아니라 재검토(5차 검토 9번)."""
+    mod, calls, work, _code, _mf = verifier
+    mod.run("process")
+    (work / "out" / "_state" / "process" / "out" / "report.md").write_bytes(b"\xff\xfe\xfa")
+    mod.run("process")
+    assert len(calls) == 2
 
 
 def test_wrong_type_cache_meta_is_cache_miss(verifier):

@@ -109,7 +109,8 @@ QUANTITY_RANGE: tuple[float, float] = (0.0, 1e12)
 KEY_COLUMNS: list[str] = ["price_date", "value", "indicator_code"]
 
 
-def _score_accuracy(df: pd.DataFrame, connector_name: str) -> float:
+def _score_accuracy(df: pd.DataFrame, connector_name: str, done: set[str] | None = None,
+                    ranged: list[str] | None = None) -> float:
     """수치 컬럼의 유효 범위 준수 여부를 점수화한다.
 
     Returns:
@@ -136,6 +137,11 @@ def _score_accuracy(df: pd.DataFrame, connector_name: str) -> float:
         if col not in VALID_RANGES:
             continue
         lo, hi = VALID_RANGES[col]
+        if len(series):                     # 실제 비교한 값이 있을 때만 '실행'으로 기록(5차 검토 8번)
+            if done is not None:
+                done.add("value_range")
+            if ranged is not None:
+                ranged.append(col)
         violations = (series < lo) | (series > hi)
         if col == "value" and unit_norm is not None:
             qty_mask = unit_norm.reindex(series.index).isin(QUANTITY_UNITS)
@@ -151,7 +157,7 @@ def _score_accuracy(df: pd.DataFrame, connector_name: str) -> float:
     return max(0.0, float(score))
 
 
-def _score_completeness(df: pd.DataFrame) -> float:
+def _score_completeness(df: pd.DataFrame, done: set[str] | None = None) -> float:
     """결측치 비율을 기반으로 완전성 점수를 계산한다.
 
     핵심 컬럼(price_date, value, indicator_code)의 결측은 2배 패널티를 적용한다.
@@ -165,6 +171,8 @@ def _score_completeness(df: pd.DataFrame) -> float:
     total_cells = df.shape[0] * df.shape[1]
     if total_cells == 0:
         return 1.0
+    if done is not None:
+        done.add("null_ratio")
 
     base_null_count = int(df.isnull().sum().sum())
 
@@ -182,7 +190,7 @@ def _score_completeness(df: pd.DataFrame) -> float:
     return max(0.0, float(score))
 
 
-def _score_consistency(df: pd.DataFrame, connector_name: str) -> float:
+def _score_consistency(df: pd.DataFrame, connector_name: str, done: set[str] | None = None) -> float:
     """스키마 적합성, 날짜 단조성, 중복 행 여부를 검사하여 일관성 점수를 반환한다.
 
     세 가지 하위 검사의 평균을 최종 점수로 사용한다.
@@ -197,6 +205,8 @@ def _score_consistency(df: pd.DataFrame, connector_name: str) -> float:
     required = REQUIRED_COLUMNS.get(connector_name, ["price_date"])
     missing_cols = [c for c in required if c not in df.columns]
     schema_score = 1.0 - (len(missing_cols) / max(len(required), 1))
+    if done is not None:
+        done.add("required_columns")
 
     # 하위 검사 2: 원래 입력 순서에서 지표별 price_date 단조 증가
     date_score = 1.0
@@ -214,18 +224,22 @@ def _score_consistency(df: pd.DataFrame, connector_name: str) -> float:
                 violations += int((diffs < timedelta(0)).sum())
                 comparisons += len(diffs)
             date_score = 1.0 - (violations / max(comparisons, 1))
+            if done is not None:
+                done.add("date_order")
         except Exception:
             date_score = 0.5  # 날짜 파싱 실패 시 중간 점수
 
     # 하위 검사 3: 완전 중복 행 없음
     dup_count = int(df.duplicated().sum())
+    if done is not None:
+        done.add("full_row_duplicates")
     dup_score = 1.0 - (dup_count / max(len(df), 1))
 
     score = (schema_score + date_score + dup_score) / 3.0
     return max(0.0, float(score))
 
 
-def _score_timeliness(df: pd.DataFrame) -> float:
+def _score_timeliness(df: pd.DataFrame, done: set[str] | None = None) -> float:
     """ingested_at 컬럼 기준으로 데이터 신선도 점수를 계산한다.
 
     5영업일 초과 시 점수 0.0, 0영업일 이하 시 점수 1.0.
@@ -248,13 +262,15 @@ def _score_timeliness(df: pd.DataFrame) -> float:
         # 영업일 기준 경과일 계산 (토/일 제외)
         biz_days = int(np.busday_count(latest_ingested, today))
         score = max(0.0, 1.0 - (biz_days / STALE_BDAYS))
+        if done is not None:
+            done.add("ingest_freshness")
         return float(score)
 
     except Exception:
         return 0.5
 
 
-def _score_skewness(df: pd.DataFrame) -> float:
+def _score_skewness(df: pd.DataFrame, done: set[str] | None = None) -> float:
     """수치 컬럼의 왜도(skewness)를 분석하여 분포 이상 점수를 반환한다.
 
     |skewness| > 3 인 컬럼을 heavy-tail 이상으로 판정한다.
@@ -284,6 +300,8 @@ def _score_skewness(df: pd.DataFrame) -> float:
 
     if eligible == 0:
         return 1.0
+    if done is not None:
+        done.add("skewness")
 
     score = 1.0 - (flagged / eligible)
     return max(0.0, float(score))
@@ -392,11 +410,14 @@ def _validate_connector(f: str) -> dict[str, Any]:
     target_alerts = _target_contract_alerts(df)
 
     # ── 차원별 점수 계산 ───────────────────────────────────────────────────────
-    acc  = _score_accuracy(df, connector_name)
-    comp = _score_completeness(df)
-    cons = _score_consistency(df, connector_name)
-    time = _score_timeliness(df)
-    skew = _score_skewness(df)
+    # 검사 ID는 검사가 실제로 실행된 자리에서 기록한다(추정 금지 — 5차 검토 8번)
+    done: set[str] = set()
+    ranged: list[str] = []
+    acc  = _score_accuracy(df, connector_name, done, ranged)
+    comp = _score_completeness(df, done)
+    cons = _score_consistency(df, connector_name, done)
+    time = _score_timeliness(df, done)
+    skew = _score_skewness(df, done)
 
     dimensions: dict[str, float] = {
         "accuracy":     acc,
@@ -485,23 +506,9 @@ def _validate_connector(f: str) -> dict[str, Any]:
         "sha256": sha,                    # 검증한 바로 그 바이트의 해시
         # 실제로 실행한 검사의 ID — 점수로 추정하지 않음(12-13 4차 검토 5번). 범위 검사는 범위가 설정된
         # 수치 컬럼이 있을 때만 '실행'으로 기록한다(그 밖의 컬럼 범위는 Codex 몫).
-        "checks_done": _checks_done(df),
-        "value_range_columns": sorted(c for c in df.select_dtypes(include=[np.number]).columns
-                                      if c in VALID_RANGES),
+        "checks_done": sorted(done),
+        "value_range_columns": sorted(set(ranged)),
     }
-
-
-def _checks_done(df: pd.DataFrame) -> list[str]:
-    if df.empty:
-        return []
-    done = ["null_ratio", "required_columns", "full_row_duplicates", "skewness"]
-    if any(c in VALID_RANGES for c in df.select_dtypes(include=[np.number]).columns):
-        done.append("value_range")
-    if "price_date" in df.columns:
-        done.append("date_order")
-    if "ingested_at" in df.columns:
-        done.append("ingest_freshness")
-    return sorted(done)
 
 
 def main() -> None:

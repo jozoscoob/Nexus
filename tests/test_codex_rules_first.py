@@ -68,7 +68,7 @@ def test_prepare_rule_results_rejects_stale_report(tmp_path, monkeypatch):
     rep = {"overall_status": "PASS", "run_id": "job_1", "connectors": [
         {"connector": "x", "file": "data/raw/x_20261212.parquet", "status": "PASS", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
          "dimensions": {"accuracy": 1.0}, "checks_done": ["value_range"]},
-        {"connector": "y", "file": "metadata/raw/y.parquet", "status": "PASS", "dimensions": {}}]}
+        {"connector": "y", "file": "metadata/raw/y.parquet", "status": "PASS", "dimensions": {}, "checks_done": []}]}
     f.write_text(json.dumps(rep), encoding="utf-8")
     monkeypatch.setattr(cp, "_restricted", lambda p: False)
     monkeypatch.setenv("NEXUS_JOB_RUN_ID", "job_1")
@@ -77,6 +77,8 @@ def test_prepare_rule_results_rejects_stale_report(tmp_path, monkeypatch):
     assert r["connectors"][0]["checks_done"] == ["value_range"] and r["connectors"][0]["sha256"] == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     r2 = cp._rule_results({"x_20261212.parquet": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"})          # Codex에 넘긴 사본이 다르면 해시 무효
     assert r2["connectors"][0]["sha256"] is None and r2["connectors"][0]["checks_done"] == []   # 범위도 비움
+    r3 = cp._rule_results({})                                       # 사본 해시가 없으면(미복사·제한) 범위도 비움
+    assert r3["connectors"][0]["sha256"] is None and r3["connectors"][0]["checks_done"] == []
     assert r["connectors"][1]["file"] is None                       # data/raw 밖 경로는 매핑 불가(부분 문자열 아님)
     monkeypatch.setenv("NEXUS_JOB_RUN_ID", "job_2")                  # 다른 실행의 보고서 → 무효
     assert cp._rule_results()["valid"] is False
@@ -84,7 +86,8 @@ def test_prepare_rule_results_rejects_stale_report(tmp_path, monkeypatch):
     f.write_text(json.dumps({**rep, "connectors": [None]}), encoding="utf-8")   # 형식 오류 → 예외 없이 무효
     assert cp._rule_results()["valid"] is False
     for bad in ({"status": "PASSED"}, {"dimensions": None}, {"sha256": "abc"},   # 상태 enum·차원·해시 형식
-                {"checks_done": ["dimension_x"]}, {"checks_done": "value_range"}):
+                {"checks_done": ["dimension_x"]}, {"checks_done": "value_range"},
+                {"checks_done": None}, {"value_range_columns": "value"}, {"value_range_columns": 5}):
         c0 = {**rep["connectors"][0], **bad}
         f.write_text(json.dumps({**rep, "connectors": [c0]}), encoding="utf-8")
         assert cp._rule_results()["valid"] is False, bad
@@ -142,3 +145,20 @@ def test_c08_latest_only_keeps_newest_file_per_family():
                                                 "data/raw/geointel.parquet",          # 날짜 없는 파일은 독립
                                                 "data/raw/wasde_historical.parquet",
                                                 "data/raw/sub/geointel_20261201.parquet"])
+
+
+def test_c08_records_checks_only_where_they_ran(tmp_path):
+    """검사 ID·범위 열은 검사가 실제 실행된 자리에서만 기록(5차 검토 8번) — 값이 전부 결측인 범위 열은 미실행."""
+    import pandas as pd
+    from src.pipeline.validators.c08_dq_validator import _validate_connector
+    f = tmp_path / "economic_indicators_20261214.parquet"
+    pd.DataFrame({"indicator_code": ["A"] * 3, "value": [float("nan")] * 3,
+                  "other": [1.0, 2.0, 3.0]}).to_parquet(f)
+    r = _validate_connector(str(f))
+    assert "value_range" not in r["checks_done"] and r["value_range_columns"] == []
+    assert "date_order" not in r["checks_done"] and "ingest_freshness" not in r["checks_done"]
+    pd.DataFrame({"indicator_code": ["A"] * 3, "value": [1.0, 2.0, 3.0],
+                  "price_date": pd.to_datetime(["2026-12-01", "2026-12-02", "2026-12-03"])}).to_parquet(f)
+    r = _validate_connector(str(f))
+    assert {"value_range", "date_order", "null_ratio", "full_row_duplicates"} <= set(r["checks_done"])
+    assert r["value_range_columns"] == ["value"]
