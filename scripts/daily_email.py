@@ -638,8 +638,11 @@ def _model_check_line() -> str | None:
 
 
 def _subject(res: dict[str, dict], today: date, totals: list) -> str:
-    failed = [j for j, d in res.items() if d.get("failed")]
+    failed = [j for j, d in res.items() if d.get("failed") and not d.get("not_run")]
     parts = [f"{STAGE.get(j, (j, '실패'))[0]} 단계 {STAGE.get(j, (j, '실패'))[1]}" for j in failed]
+    not_run = [j for j, d in res.items() if d.get("not_run")]
+    if not_run:   # 미실행 단계는 한 묶음으로 — 단계마다 늘어놓으면 제목이 15개 구절이 됨
+        parts.insert(0, f"일별 파이프라인 미실행 {len(not_run)}단계")
     if totals and "collect_free" not in failed:
         parts.insert(0, f"수집 단계 데이터 수집 실패(원천 전량 실패 {len(totals)}개 — 이후 단계 계속)")
     head = " · ".join(parts) if parts else "Pipeline 정상 가동"
@@ -679,7 +682,14 @@ def build(res: dict[str, dict], today: date) -> dict:
     sec(P1, "Summary", lines)
     if failed:
         fl = []
+        nr = [j for j, d in failed.items() if d.get("not_run")]
+        if nr:
+            fl.append(f"{_b(f'{len(nr)} steps did not run today')}: " + ", ".join(JOB_NAME.get(j, j) for j in nr)
+                      + ". The runner refused them because another job was still running (HTTP 409), or n8n did "
+                        "not start the pipeline. Earlier good outputs stay in place; check today's files in docker/logs.")
         for j, d in failed.items():
+            if d.get("not_run"):
+                continue
             err = _first_error(d)
             fl.append(f"{_b(STAGE.get(j, (j,))[0] + ' — ' + JOB_NAME.get(j, j))}: this step "
                       f"{MECHANISM.get(j, 'runs a pipeline job')}.")

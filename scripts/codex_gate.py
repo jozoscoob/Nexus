@@ -11,10 +11,13 @@ scripts/codex_apply.py <제안ID>로만 실제 데이터에 반영(설명용 열
 """
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
+import re
 import shutil
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -26,9 +29,10 @@ CFG = yaml.safe_load((ROOT / "config" / "codex_data_access.yaml").read_text(enco
 OPS = ROOT / "reports" / "ops"
 
 
-def _check(real_p: Path, new_p: Path) -> tuple[list[str], dict]:
+def _check(real_p: Path | bytes, new_p: Path) -> tuple[list[str], dict]:
     fails, info = [], {}
-    real, new = pd.read_parquet(real_p), pd.read_parquet(new_p)
+    real = pd.read_parquet(io.BytesIO(real_p) if isinstance(real_p, bytes) else real_p)
+    new = pd.read_parquet(new_p)
     if list(real.columns) != list(new.columns) or [str(t) for t in real.dtypes] != [str(t) for t in new.dtypes]:
         fails.append("열·자료형 불일치")
     for c in ("event_time", "release_time", "available_at", "source_vintage"):
@@ -50,10 +54,10 @@ def _check(real_p: Path, new_p: Path) -> tuple[list[str], dict]:
         if pd.notna(a) and pd.notna(b) and a > 0 and b > 0 and max(a / b, b / a) > CFG["max_value_scale_ratio"]:
             fails.append(f"수치 규모 급변: {c} ({a:.4g}→{b:.4g})")
     if not fails and list(real.columns) == list(new.columns) and len(real) == len(new):
-        def _norm(df: pd.DataFrame) -> pd.DataFrame:   # 결측끼리는 같은 값으로 봄(None·NaN 문자열화 차이 제거)
-            df = df.reset_index(drop=True).astype(object)
-            return df.where(df.notna(), "<NA>").astype(str)
-        diff = _norm(real) != _norm(new)
+        r, n = real.reset_index(drop=True), new.reset_index(drop=True)
+        both_na = r.isna() & n.isna()                  # 결측끼리만 같다고 봄 — 결측↔문자열 '<NA>'는 변경(5차 검토 3번)
+        diff = (r.astype(object).astype(str) != n.astype(object).astype(str)) & ~both_na
+        diff |= r.isna() ^ n.isna()
         info["rows_changed"] = int(diff.any(axis=1).sum())
         info["columns_changed"] = [c for c in diff.columns if bool(diff[c].any())]
     return fails, info
@@ -189,6 +193,167 @@ def write_semantic_list(sem: dict, item: dict, out_dir: Path) -> Path:
     return out
 
 
+RULE_REPEAT_DAYS = 3        # 같은 규칙 제안이 서로 다른 날 3번 나오면 규칙 후보로 올림(승인자 지시 2026-12-12)
+RULE_WINDOW_DAYS = 14
+
+
+# 러너만 쓰는 검증 증명·규칙 기록(검증 컨테이너에 마운트되지 않음 — 12-13 3차 검토 2·7번)
+
+
+def _rule_state() -> dict:
+    """이번 실행의 규칙 검사(C-08) 판정 — 실패 시 닫힘(Codex 12-12 검토 1·2번, 12-13 검토 1·2번, 3차 1·4번).
+
+    읽는 곳은 러너 전용 attest/rule_digests.json(Codex에 넘기는 rule_results.json에는 해시가 없음).
+    run_id가 이번 러너 작업 실행 ID와 같아야 유효. 파일 식별은 data/raw 기준 상대경로.
+    checked는 {상대경로: 규칙이 본 내용 해시} — PASS·WARNING이고 해시가 있으며 같은 경로에 상충 판정이 없을 때만.
+    그 밖의 상태(REJECTED·READ_ERROR·알 수 없는 값)와 상충 판정은 failed.
+    """
+    f = WORK / "attest" / "rule_digests.json"   # 러너 전용(검증 컨테이너 미마운트)
+    empty = {"valid": False, "failed": set(), "checked": {}}
+    try:
+        rules = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+    except (OSError, ValueError):
+        return empty
+    run_id = os.environ.get("NEXUS_JOB_RUN_ID")
+    if (not isinstance(rules, dict) or rules.get("valid") is not True or not isinstance(rules.get("connectors"), list)
+            or not run_id or rules.get("run_id") != run_id):
+        return empty
+    by_file: dict[str, list[dict]] = {}
+    for c in rules["connectors"]:
+        if isinstance(c, dict) and isinstance(c.get("file"), str) and c["file"]:
+            by_file.setdefault(c["file"], []).append(c)
+    failed, checked = set(), {}
+    for rel, rs in by_file.items():
+        shas = {c.get("sha256") if isinstance(c.get("sha256"), str) else repr(type(c.get("sha256"))) for c in rs}
+        if (len(rs) == 1 and rs[0].get("status") in ("PASS", "WARNING") and isinstance(rs[0].get("sha256"), str)):
+            checked[rel] = rs[0]["sha256"]
+        elif len(rs) > 1 or any(c.get("status") not in ("PASS", "WARNING") for c in rs) or len(shas) > 1:
+            failed.add(rel)          # 상충 판정·실패 상태는 실패로(통과 해시가 살아남지 않게)
+    return {"valid": True, "failed": failed, "checked": checked}
+
+
+def _attestation(stage: str, data: bytes | None, same_run: bool) -> dict | None:
+    """러너가 남긴 검증 증명 — 산출물 해시가 같고(같은 실행이어야 하면 run_id도 같을 때) 돌려줌.
+
+    data는 게이트가 한 번 읽은 산출물 바이트 — 해시 확인과 파싱이 같은 바이트를 쓴다(4차 검토 2번).
+    """
+    f = WORK / "attest" / f"{stage}.json"
+    try:
+        a = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(a, dict) or data is None or a.get("output_sha256") != hashlib.sha256(data).hexdigest()
+            or not isinstance(a.get("staged", {}), dict)):
+        return None
+    if same_run and (not os.environ.get("NEXUS_JOB_RUN_ID") or a.get("run_id") != os.environ["NEXUS_JOB_RUN_ID"]):
+        return None
+    return a
+
+
+def _read(f: Path) -> bytes | None:
+    try:
+        return f.read_bytes() if f.is_file() else None
+    except OSError:
+        return None
+
+
+def valid_rel(rel) -> bool:
+    """제안 경로 형식 — 정규화 전에 검사(4차 검토 3번). public/ 기준 상대경로(지시문 계약)만 허용.
+
+    선행 '/'·역슬래시·NUL·콜론(드라이브)·빈 구간·'.'·'..'·앞뒤 공백 구간은 거부 — 'public/' 접두사도 계약에 없으므로 거부.
+    """
+    if not isinstance(rel, str) or not rel or rel.startswith("/") or any(c in rel for c in "\\\x00:"):
+        return False
+    segs = rel.split("/")
+    return segs[0] != "public" and all(seg and seg not in (".", "..") and seg.strip() == seg for seg in segs)
+
+
+def no_link_file(root: Path, rel: str) -> Path | None:
+    """root 아래 rel을 심볼릭 링크를 따라가지 않고 찾는다(상위 폴더 포함). 일반 파일이면 경로, 아니면 None."""
+    p = root
+    if p.is_symlink():
+        return None
+    for seg in rel.split("/"):
+        p = p / seg
+        if p.is_symlink():
+            return None
+    return p if p.is_file() else None
+
+
+def _sha_file(f: Path) -> str:
+    h = hashlib.sha256()
+    with f.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _rule_failed_files() -> set[str]:
+    """규칙 실패 파일(상대경로) — 표시용. 판정은 _rule_state()를 쓴다."""
+    return _rule_state()["failed"]
+
+
+def _norm(v) -> str:
+    return " ".join(str(v).lower().split())
+
+
+def _ws(v) -> str:
+    """앞뒤 공백만 정리(대소문자·내부 공백·값 타입 보존) — 다른 리터럴을 같은 규칙으로 합치지 않음(12-13 검토 6번·3차 8번)."""
+    return json.dumps(v.strip() if isinstance(v, str) else v, ensure_ascii=False, sort_keys=True, default=str)
+
+
+def _rule_key(r: dict) -> str:
+    """같은 이름이라도 조건·기준값·대상이 다르면 다른 제안으로 센다. 이름만 소문자로 맞춘다."""
+    fams = r.get("families") if isinstance(r.get("families"), list) else []
+    return json.dumps([_norm(r.get("name", "")), _ws(r.get("logic", "")), _ws(r.get("threshold", "")),
+                       sorted(_ws(x) for x in fams)], ensure_ascii=False)
+
+
+def track_rule_proposals(props: list[dict], today: str, queue: Path, record: bool = True) -> list[dict]:
+    """LLM의 규칙 제안을 날짜별로 쌓고, 서로 다른 날 RULE_REPEAT_DAYS번 나온 같은 정의를 규칙 후보로 돌려준다.
+
+    record=False(직전 결과를 복원한 날)이면 기록하지 않는다 — 복원된 제안을 새 관측으로 세지 않음.
+    창은 오늘 포함 RULE_WINDOW_DAYS개 날짜.
+    """
+    log = queue / "rule_proposals.jsonl"
+    rows = []
+    if log.is_file():
+        for line in log.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if not (isinstance(r, dict) and isinstance(r.get("date"), str) and isinstance(r.get("name"), str)):
+                continue                                              # 형식이 맞는 행만(스칼라·깨진 행 무시)
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["date"]):   # 날짜 전체가 YYYY-MM-DD일 때만(4차 검토 7번)
+                continue
+            try:
+                date.fromisoformat(r["date"])
+            except ValueError:
+                continue
+            if not isinstance(r.get("families", []), list):
+                continue                                              # 형식이 틀린 과거 행은 관측으로 세지 않음
+            rows.append(r)
+    if record:
+        rows = [r for r in rows if r.get("date") != today]            # 같은 날 재실행은 덮어씀
+        for i, p in enumerate(props, 1):
+            rp = p.get("rule_proposal")
+            if (isinstance(rp, dict) and isinstance(rp.get("name"), str) and rp["name"].strip()
+                    and isinstance(rp.get("families", []), list)):     # 형식이 틀린 제안은 기록하지 않음
+                rows.append({"date": today, "id": f"{today}-D{i}", "name": _norm(rp["name"]),
+                             "logic": rp.get("logic", ""), "threshold": rp.get("threshold", ""),
+                             "families": rp.get("families", []), "file": p.get("file", "")})
+    cutoff = (date.fromisoformat(today) - timedelta(days=RULE_WINDOW_DAYS - 1)).isoformat()
+    rows = [r for r in rows if cutoff <= r["date"] <= today]          # 미래 날짜 행 제외
+    if record:
+        log.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    by_key: dict[str, list[dict]] = {}
+    for r in rows:
+        by_key.setdefault(_rule_key(r), []).append(r)
+    return [{"name": rs[-1]["name"], "days": sorted({r["date"] for r in rs}), "latest": rs[-1]}
+            for _, rs in sorted(by_key.items()) if len({r["date"] for r in rs}) >= RULE_REPEAT_DAYS]
+
+
 def main() -> int:
     today = f"{date.today():%Y-%m-%d}"
     queue = WORK / "queue"
@@ -198,36 +363,106 @@ def main() -> int:
     results = []
     prop_p = WORK / "out" / "data" / "proposals.json"
     props = []
-    if prop_p.is_file():
+    out_dir = WORK / "out" / "data"
+    # 러너가 이번 작업 실행에서 성공을 확인하고 남긴 증명(같은 run_id·같은 산출물 해시)이 있을 때만 소비(3차 검토 2번)
+    prop_raw = _read(prop_p)
+    att = _attestation("data", prop_raw, same_run=True)
+    validated = att is not None
+    if prop_raw is not None and validated:
         try:
-            props = json.loads(prop_p.read_text(encoding="utf-8")) or []
-        except json.JSONDecodeError as e:
-            print(f"[경고] proposals.json 형식 오류: {e}")
+            props = json.loads(prop_raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            print(f"[경고] proposals.json 형식 오류: {e} — 검증 안 된 실행으로 처리")
+            props, validated = [], False
+        if not isinstance(props, list) or not all(isinstance(x, dict) for x in props):
+            print("[경고] proposals.json 형식 오류(목록·객체 항목 아님) — 제안 0건이 아니라 형식 오류로 처리")
+            props, validated = [], False
+    elif prop_p.is_file():
+        print("[경고] 데이터 검토 산출물에 이번 실행의 검증 증명이 없음 — 이번 실행 제안을 쓰지 않음")
+    rules = _rule_state()   # 규칙이 먼저 판정 — 규칙 실패·미확인 파일의 LLM 수정본은 자동 적용 금지
+    rule_failed = rules["failed"]
+    # 새로 실행돼 검증을 통과한 결과만 반복 관측으로 기록(복원·실패 실행은 기존 기록을 지우지 않음)
+    restored = bool(att and att.get("restored"))
+    fresh = validated and not restored
+    raw_root, stg_root = (ROOT / "data" / "raw").resolve(), WORK / "staging" / "public"
+    q_root = queue.resolve()
+
+    def _path_ok(rel) -> bool:
+        """형식(정규화 전) + 정규 경로 동일 + 실제 파일이 data/raw 안에 있음."""
+        if not valid_rel(rel):
+            return False
+        real_p = (raw_root / rel).resolve()
+        return (real_p.is_relative_to(raw_root) and real_p.relative_to(raw_root).as_posix() == rel
+                and real_p.is_file())
+    # 규칙 제안 이력에는 경로·형식 검사를 통과한 제안만 관측으로 기록(4차 검토 7번)
+    candidates = track_rule_proposals([p for p in props if _path_ok(p.get("file"))], today, queue, record=fresh)
+    taken = {x.get("id") for x in pending} | {x.name for x in queue.glob("*") if x.is_dir()}
     for i, p in enumerate(props, 1):
-        pid = f"{today}-D{i}"
-        rel = str(p.get("file", "")).lstrip("/").removeprefix("public/")
-        real_p, new_p = ROOT / "data" / "raw" / rel, WORK / "staging" / "public" / rel
+        pid, k = f"{today}-D{i}", 1
+        while pid in taken:                      # 같은 날 재실행이 이전 제안 ID·큐 경로를 덮지 않게(5차 검토 5번)
+            k += 1
+            pid = f"{today}-D{i}-{k}"
+        taken.add(pid)
+        rel = p.get("file") if isinstance(p.get("file"), str) else ""
+        real_p = (raw_root / rel).resolve() if valid_rel(rel) else raw_root
+        # 제출 경로 형식을 정규화 전에 검사하고, 정규화한 경로가 같아야 함 — 링크·'..'·선행 '/'로 다른 곳을 가리키지 않게
+        if (not _path_ok(rel) or not (q_root / pid / rel).resolve().is_relative_to(q_root / pid)):
+            results.append({"id": pid, "kind": "data", "file": rel, "gate": "불통과",
+                            "reasons": ["경로가 정규 상대경로가 아니거나 data/raw·큐 밖·실제 파일 없음 — 큐에 올리지 않음"]})
+            continue
         item = {"id": pid, "kind": "data", "file": rel, "problem": p.get("problem", ""), "fix": p.get("fix", ""),
                 "severity": p.get("severity", ""), "reason_ko": p.get("reason_ko", ""),
                 "purpose_ko": p.get("purpose_ko", "")}
-        if not p.get("staging_written") or not new_p.is_file():
+        new_p = no_link_file(stg_root, rel)              # 링크를 따라가지 않음(상위 폴더 포함 — 4차 검토 3번)
+        staged = (att or {}).get("staged", {}).get(rel)
+        if p.get("staging_written") is not True or new_p is None:
             item.update(gate=NO_FILE)
-        elif ".." in rel or not real_p.is_file():
-            item.update(gate="불통과", reasons=["실제 파일 없음 또는 경로 이상"])
+        elif not isinstance(staged, str):
+            item.update(gate="불통과", reasons=["수정본이 이번 실행의 검증 증명에 없음(묵은 파일·복원·교체)"])
         else:
-            fails, info = _check(real_p, new_p)
+            # 큐에 먼저 복사하고 그 사본의 해시를 증명과 대조 — 이후 검사·적용은 모두 이 사본(같은 바이트)으로(4차 검토 2번)
+            dst = queue / pid / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(new_p, dst)
+            if _sha_file(dst) != staged:
+                dst.unlink(missing_ok=True)
+                item.update(gate="불통과", reasons=["수정본이 이번 실행의 검증 증명과 다름(묵은 파일·복원·교체)"])
+                results.append(item)
+                continue
+            try:
+                base = real_p.read_bytes()               # 검사한 바로 그 바이트의 해시를 적용 기준으로(5차 검토 4번)
+                fails, info = _check(base, dst)
+            except Exception as e:                       # 읽기 실패는 이 제안만 거부(5차 검토 7번)
+                fails, info, base = [f"수정본·원본 판독 실패: {type(e).__name__}"], {}, b""
             item.update(info, gate="불통과" if fails else "통과", reasons=fails)
-            if not fails:
-                dst = queue / pid / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(new_p, dst)
-                item["decision"] = "자동 적용" if _auto_ok(item) else "승인 필요"
+            if fails:
+                dst.unlink(missing_ok=True)
+            else:
+                item["staged_sha256"] = staged           # 적용 시 큐 사본이 이 바이트인지 다시 확인
+                exp = rules["checked"].get(rel)
+                base_sha = hashlib.sha256(base).hexdigest()
+                item["expected_sha256"] = base_sha       # 수동 승인 건도 검토한 원본에 묶음 — 이후 원본이 바뀌면 적용 중단
+                same = exp is not None and exp == base_sha
+                rule_ok = rules["valid"] and same and rel not in rule_failed and not restored
+                item["decision"] = "자동 적용" if _auto_ok(item) and rule_ok else "승인 필요"
+                if _auto_ok(item) and not rule_ok:
+                    item["rule_note"] = ("직전 결과 복원 — 자동 적용 안 함" if restored else
+                                         "규칙 실패 파일" if rel in rule_failed else
+                                         "규칙 검사 후 파일 내용이 바뀜 — 판정 무효" if rel in rules["checked"] else
+                                         "이번 실행의 규칙 판정 없음·확인 불가 — 실패 시 닫힘")
+                    print(f"[정보] {pid}: 자동 적용 보류 — {item['rule_note']}")
                 pending.append({**item, "status": "승인 대기"})
         results.append(item)
     sem_p = WORK / "out" / "semantic" / "proposals.yaml"
-    if sem_p.is_file():
+    # 시맨틱은 별도 작업이 만든다 — 그 작업의 성공 증명(같은 산출물 해시)이 있을 때만 소비. 승인 대상일 뿐 자동 적용 없음.
+    sem_raw = _read(sem_p)
+    if sem_raw is not None and _attestation("semantic", sem_raw, same_run=False) is None:
+        print("[경고] 시맨틱 산출물에 검증 증명이 없음(실패·미실행·교체) — 이번 실행 제안을 쓰지 않음")
+    elif sem_raw is not None:
         try:
-            sem = yaml.safe_load(sem_p.read_text(encoding="utf-8")) or {}
+            sem = yaml.safe_load(sem_raw.decode("utf-8", errors="strict")) or {}
+            if not isinstance(sem, dict):
+                raise yaml.YAMLError("최상위가 객체가 아님")
             sem, dropped = drop_known_quotes(sem, known_quotes(queue, f"{today}-S"))
             if dropped:
                 print(f"[정보] 시맨틱 제안 중복 제외 {len(dropped)}건(등록부·이전 큐와 같은 근거 발췌)")
@@ -244,7 +479,7 @@ def main() -> int:
                 write_semantic_list(sem, item, OPS)
                 results.append(item)
                 pending = [x for x in pending if x["id"] != item["id"]] + [{**item, "status": "승인 대기"}]
-        except yaml.YAMLError as e:
+        except (yaml.YAMLError, UnicodeDecodeError) as e:
             print(f"[경고] 시맨틱 proposals.yaml 형식 오류: {e}")
     for r in results:
         ko_fill(r)
@@ -272,10 +507,23 @@ def main() -> int:
              "|---|---|---|---|---|---|---|---|"]
     lines += [f"| {r['id']} | {r['kind']} | {r.get('file', r.get('count', ''))} | {GATE_LABEL.get(r['gate'], r['gate'])} "
               f"{'· ' + '; '.join(r.get('reasons', [])) if r.get('reasons') else ''} | "
-              f"{'자동 적용됨' if r.get('applied') else r.get('decision', '기록만')} | "
+              f"{'자동 적용됨' if r.get('applied') else r.get('decision', '기록만')}"
+              f"{' (' + r['rule_note'] + ')' if r.get('rule_note') else ''} | "
               f"{_cell(r['reason_ko'], 160)} / {_cell(r['purpose_ko'], 120)} | {_cell(r['risk_ko'], 160)} | "
               f"{_cell(r.get('problem') or ('목록: ' + r['list_file'] if r.get('list_file') else ''), 120)} |"
               for r in results]
+    if candidates:
+        lines += ["", f"## 규칙 후보 — LLM이 서로 다른 날 {RULE_REPEAT_DAYS}번 이상 같은 규칙을 제안함(승인 후 규칙으로 등록)", "",
+                  "| 규칙 이름 | 조건 | 기준값 | 대상 | 제안된 날 |", "|---|---|---|---|---|"]
+        lines += [f"| {c['name']} | {_cell(c['latest'].get('logic'), 160)} | {_cell(c['latest'].get('threshold'), 40)} | "
+                  f"{_cell(', '.join(map(str, c['latest'].get('families') or [])), 80)} | {', '.join(c['days'])} |"
+                  for c in candidates]
+    if not rules["valid"]:
+        lines += ["", "- 이번 실행의 규칙 검사 결과를 확인할 수 없음 — 모든 LLM 수정본을 승인 필요로 돌림(실패 시 닫힘)"]
+    if rule_failed:
+        lines += ["", f"- 규칙 검사 실패 파일(LLM 수정본 자동 적용 안 함): {', '.join(sorted(rule_failed))}"]
+    if not fresh:
+        lines += ["", "- 오늘 데이터 검토는 직전 결과 복원 — 규칙 제안을 새 관측으로 세지 않음"]
     lines += ["", "승인할 제안 ID를 알려 주세요. 승인된 항목만 백업 후 반영됩니다(scripts/codex_apply.py)."]
     (OPS / f"codex_proposals_{today}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     ok = sum(1 for r in results if r["gate"] == "통과")

@@ -19,7 +19,7 @@
 | C-04 | Document Intelligence & Infrastructure | `.claude/agents/c04-document-intelligence.md` | Claude Sonnet 5.5 · high (승인자 지시 2026-12-11) | — | PDF/Excel ingestion (MinerU·opendataloader), local Docker pipelines (n8n), GitHub Actions |
 | C-05 | Code Reviewer (QA/QC) | `common/05_code_reviewer.md` | GPT-6.2 Sol (gpt-6.2-sol) · high | — | Style/security/correctness gating (fast, deterministic) |
 | C-06 | EDA Agent | `common/06_eda_agent.md` | Claude Opus 5.5 · medium | — (Gemini 배제, C-012) | Statistical profiling, anomaly flagging |
-| C-07 | Documentation & Visualization (문서화·시각화 — 2026-12-11 통합) | `common/07_documentation_visualization.md` | Claude Sonnet 5.5 · medium | — | 브리프·메일·화면, MEMORY·운영 문서 |
+| C-07 | Business Intelligence & Documentation (BI·시각화 + 문서화 — 2026-12-12 재정의) | `common/07_documentation_visualization.md` | Claude Sonnet 5.5 · medium | — | 브리프·메일·화면, MEMORY·운영 문서 |
 | C-08 | Data Quality Validator | `common/08_data_validator.md` | Claude Opus 5.5 · medium | — | DQSOps 5-dimension scoring, schema enforcement |
 
 ### Tier 1 — Phase 1: Foundation Agents
@@ -99,7 +99,7 @@ Task Type                        → Best LLM
 Domain analysis P1-01~04 / 통계(C-03)   → Claude Opus 5.5 · high
 EDA(C-06) / 데이터 품질(C-08)          → Claude Opus 5.5 · medium
 PM(C-01) / 뉴스(P1-05) / 온톨로지(P1-06) → Claude Sonnet 5.5 · high
-보고·시각화(C-07)                     → Claude Sonnet 5.5 · medium
+BI·시각화·문서화(C-07)               → Claude Sonnet 5.5 · medium
 문서 추출(C-04)                       → Claude Sonnet 5.5 · high (2026-12-11 승인자 지시)
 시장 조사(구 C-02)                     → 시장 정보(P1-05)로 통합
 코드 리뷰(C-05)                       → GPT-6.2 Sol (gpt-6.2-sol) · high — Codex CLI

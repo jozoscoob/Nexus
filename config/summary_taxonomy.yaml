@@ -1,0 +1,37 @@
+# 문서 요약 분야 분류표(고정) — 승인자 지시 2026-12-12(회신 8, 문서 요약 역할 통합 2-1)
+# 요약마다 첫 줄에 '분야: 대분류 – 소분류'를 붙인다. 제목으로 먼저 정하고(scripts/field_taxonomy.py),
+# Codex 요약은 이 표 안에서만 확인·교체할 수 있다(표 밖 라벨 금지 — 새 분야가 필요하면 review.json에 제안).
+# perspective: 해석 관점(P1-01 거시·정책, P1-02 지정학, P1-03 기후, P1-04 공급망, P1-05 뉴스·심리)
+# keywords: 제목 대조 — 영문은 단어 시작 일치(4자 이하는 단어 전체 일치: war·rin·saf 오탐 방지), 한국어는 부분 일치. 위에서부터 먼저 맞는 항목을 쓴다 — 구체적인 항목을 위에 둔다.
+version: 1
+fallback: {field: 기타, sub: 미분류, perspective: P1-05}
+labels:
+  # ── 지정학(P1-02) — 해협·항로 이름은 다른 분야 단어보다 먼저 판정 ──
+  - {field: 지정학, sub: 호르무즈 해협, perspective: P1-02, keywords: [hormuz, 호르무즈, persian gulf, 페르시아만]}
+  - {field: 지정학, sub: 홍해·수에즈, perspective: P1-02, keywords: [red sea, suez, houthi, bab el, 홍해, 수에즈, 후티]}
+  - {field: 지정학, sub: 흑해 곡물 회랑, perspective: P1-02, keywords: [black sea, grain corridor, odesa, 흑해, 오데사]}
+  - {field: 지정학, sub: 분쟁·제재, perspective: P1-02, keywords: [sanction, war, conflict, attack, missile, strike, bomb, kyiv, iran, iranian, ukrain, russia, 제재, 전쟁, 분쟁, 공습]}
+  # ── 외교·정책(P1-02) ──
+  - {field: 외교·정책, sub: WTO, perspective: P1-02, keywords: [wto, world trade organization, 세계무역기구]}
+  - {field: 외교·정책, sub: 무역 협정·협상, perspective: P1-02, keywords: [trade deal, trade agreement, fta, negotiation, 협정, 협상]}
+  # ── 거시·정책(P1-01) ──
+  - {field: 거시·정책, sub: 바이오디젤, perspective: P1-01, keywords: [biodiesel, b40, b50, b15, 바이오디젤]}
+  - {field: 거시·정책, sub: 재생디젤·SAF, perspective: P1-01, keywords: [renewable diesel, saf, sustainable aviation, hvo, hefa, 재생디젤, 항공유]}
+  - {field: 거시·정책, sub: 바이오연료 정책, perspective: P1-01, keywords: [rfs, 45z, rin, rins, rvo, biofuel, ethanol, 바이오연료, 에탄올]}
+  - {field: 거시·정책, sub: 수급 전망(WASDE·PSD), perspective: P1-01, keywords: [wasde, psd, outlook, supply and demand, balance sheet, oilseeds and products, oilseeds annual, oilseeds update, 수급, 전망]}
+  - {field: 거시·정책, sub: 가격·선물 시장, perspective: P1-01, keywords: [futures, price, midday, market update, closing, 선물, 가격, 시황]}
+  - {field: 거시·정책, sub: 환율·금리, perspective: P1-01, keywords: [dollar, currency, exchange rate, interest rate, fed, 환율, 금리]}
+  # ── 경제·무역(P1-01·P1-04) ──
+  - {field: 경제·무역, sub: 수출세·관세, perspective: P1-01, keywords: [export tax, retenciones, tariff, import duty, duty, duties, 수출세, 관세]}
+  - {field: 경제·무역, sub: 수출입 진흥, perspective: P1-04, keywords: [export promotion, import promotion, market access, trade mission, 수출 진흥, 수입 진흥, 시장 개척]}
+  - {field: 경제·무역, sub: 수출입 동향, perspective: P1-04, keywords: [export, import, trade, shipment, 수출, 수입, 교역]}
+  # ── 기후·작황(P1-03) ──
+  - {field: 기후·작황, sub: 작황·수확, perspective: P1-03, keywords: [harvest, crop progress, crop condition, planting, yield, 작황, 수확, 파종, 단수]}
+  - {field: 기후·작황, sub: 기상 이변·ENSO, perspective: P1-03, keywords: [drought, la nina, el nino, enso, weather, flood, heat, 가뭄, 엘니뇨, 라니냐, 기상, 홍수]}
+  # ── 공급망·물류(P1-04) ──
+  - {field: 공급망·물류, sub: 압착·정제, perspective: P1-04, keywords: [crush, crushing, refin, processing plant, 압착, 정제, 착유]}
+  - {field: 공급망·물류, sub: 해상 운임·물류, perspective: P1-04, keywords: [freight, shipping, vessel, tanker, port, ports, logistics, 운임, 해운, 선박, 항만, 물류]}
+  # ── 시장 심리(P1-05) ──
+  - {field: 시장 심리, sub: 기업·인사 동정, perspective: P1-05, keywords: [ceo, president, named, appoint, merger, acquisition, 인수, 합병, 선임]}
+  # ── 국가 연보(GAIN 정기 보고서 — 위 주제어가 없을 때) ──
+  - {field: 경제·무역, sub: 국가별 정기 보고서, perspective: P1-04, keywords: [annual, update, semi-annual, attache, 연보]}

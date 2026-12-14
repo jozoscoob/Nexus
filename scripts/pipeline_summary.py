@@ -21,6 +21,7 @@ OPS = ROOT / "reports" / "ops"
 RUN_WINDOW = timedelta(hours=4)
 PIPELINE_JOBS = ["collect_free", "digest", "codex_verify_semantic", "codex_summarize", "manual_parsers", "mart_build", "vault_export",
                  "quality", "codex_verify_data", "band_compare", "baseline", "g1_report", "g2_preview", "run_report", "drive_upload"]
+MARKET_SHARED_JOBS = {"digest", "drive_upload"}   # 05:00 시장 작업(nexus_market_daily)도 같은 이름으로 로그를 남김
 LABEL = {"collect_free": "수집", "te_update": "TE 시세", "digest": "비정형 다이제스트", "codex_verify_semantic": "Codex 시맨틱 검토",
          "codex_summarize": "Codex 문서 요약",
          "manual_parsers": "수동 파서", "mart_build": "마트", "vault_export": "볼트 보기", "quality": "품질 점검",
@@ -42,6 +43,17 @@ def _run_start(now: datetime) -> datetime:
     return now - RUN_WINDOW
 
 
+NOT_RUN_TAIL = ("[오류] 오늘 이 단계가 실행되지 않음 — 실행기가 다른 작업 중이라 거절(409)했거나 n8n이 "
+                "시작하지 않음. docker/logs의 오늘 로그 유무 확인")
+
+
+def _not_run(job: str) -> dict:
+    """오늘 로그가 없는 파이프라인 단계 — 조용히 빠지지 않게 실패로 보인다(2026-12-13: 05:35 실행 15단계가
+    모두 409로 건너뛰었는데 05:00 시장 작업 로그 2건만 보고 '정상 가동' 메일이 나감)."""
+    return {"job": job, "failed": [job], "not_run": True, "log": "",
+            "steps": [{"step": job, "returncode": 1, "seconds": 0, "tail": NOT_RUN_TAIL}]}
+
+
 def _fresh_results(now: datetime) -> dict[str, dict]:
     out, start = {}, _run_start(now)
     for job in PIPELINE_JOBS:
@@ -50,7 +62,11 @@ def _fresh_results(now: datetime) -> dict[str, dict]:
             continue
         if datetime.fromtimestamp(Path(files[-1]).stat().st_mtime) >= start:
             out[job] = json.loads(Path(files[-1]).read_text(encoding="utf-8"))
-    return out
+    if "collect_free" not in out:
+        # 첫 단계가 오늘 없으면 같은 이름의 05:00 시장 작업 로그(digest·drive_upload)를 이 실행의 성공으로
+        # 세지 않는다. 구역 ②부터 수동 재실행한 단계처럼 시장 작업과 겹치지 않는 로그는 그대로 쓴다.
+        out = {j: d for j, d in out.items() if j not in MARKET_SHARED_JOBS}
+    return {job: out.get(job) or _not_run(job) for job in PIPELINE_JOBS}
 
 
 def _first_error(d: dict) -> str:

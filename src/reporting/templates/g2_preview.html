@@ -1,6 +1,5 @@
 <title>Nexus G2 대두유 범위</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@600;700&display=swap">
+<!-- 외부 요청 없음(2026-12-13 승인자 지시): 웹폰트 미사용 — 설치된 한글 글꼴로 표시 -->
 <style>
 /* 레이아웃: 실무형 판단 화면 — 한 줄 결론(참고 범위) → 구매 영향 → 숨 쉬는 범위 차트 → 기간별 표·사건·결과 비교 → 관점 탭 */
 :root {
@@ -99,6 +98,20 @@ h3 { font-size: 13.5px; margin: 0; font-weight: 600; }
 @keyframes breathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(var(--amp, 1.05)); } }
 .tip { position: absolute; pointer-events: none; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -110%); }
 .chart-foot { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 12px; padding-top: 6px; }
+.lasttag rect { fill: var(--oil); } .lasttag text { fill: #fff !important; font-weight: 600; }
+.fdet { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--panel-2); display: grid; gap: 8px; }
+.fdet h3 { margin: 0; font-size: 14px; } .fdet .x { margin-left: auto; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 13px; }
+.fdet .row { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; } .fdet .row b { font-variant-numeric: tabular-nums; }
+.fdet[hidden] { display: none; }
+.devc { display: grid; grid-template-columns: 70px minmax(0, 1fr) 170px; gap: 6px 12px; align-items: center; font-size: 12.5px; }
+.devbar { position: relative; height: 14px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 7px; }
+.devbar .band { position: absolute; top: 0; bottom: 0; background: var(--oil-soft); }
+.devbar .mid { position: absolute; top: 0; bottom: 0; background: var(--oil-mid); }
+.devbar .dot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--fg); }
+.devbar .tgt { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--muted); }
+.covbar { position: relative; height: 8px; margin-top: 3px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; }
+.covbar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--oil-mid); }
+.covbar .tgt { position: absolute; left: 80%; top: -3px; bottom: -3px; width: 2px; background: var(--fg); }
 .sw { display: inline-block; width: 16px; height: 8px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
 /* 표·사건·비교 */
 .trio { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; }
@@ -253,13 +266,20 @@ footer.hitl { color: var(--muted); font-size: 12.5px; }
         </div>
       </div>
     </div>
-    <div class="chart-box"><svg id="chart" role="img" aria-label="정산가 추이와 지평별 참고 범위"></svg><div class="tip" id="tip" hidden></div></div>
+    <div class="chart-box"><svg id="chart" role="img" tabindex="0" aria-label="정산가 추이와 지평별 참고 범위 — 화살표 키로 날짜 이동, Enter로 세부 보기, End로 범위 세부"></svg><div class="tip" id="tip" hidden></div></div>
     <div class="chart-foot">
       <span><i class="sw" style="background:var(--oil-soft)"></i>P10~P90</span>
       <span><i class="sw" style="background:var(--oil-mid)"></i>P25~P75</span>
       <span><i class="sw" style="height:2px;background:var(--muted)"></i>지난주 같은 방식 범위</span>
       <span>범위의 숨 쉬는 폭은 최근 변동성 국면에 비례합니다. 범위는 과거 변동의 요약이며 가격 전망이 아닙니다.</span>
+      <span>차트를 누르면 그 지점의 세부 지표가 아래에 열립니다(범위 쪽 = 선택 기간의 범위 세부, 가격 쪽 = 그날 정산가).</span>
     </div>
+    <div class="fdet" id="fdet" hidden aria-live="polite"></div>
+    <details class="devwrap" id="devwrap">
+      <summary>시안(C안) — 범위가 얼마나 맞았나: 오늘 실제 정산가의 위치와 최근 적중</summary>
+      <p class="note">각 줄은 그 기간만큼 전에 낸 범위입니다. 옅은 띠 = 80% 범위(P10~P90), 진한 띠 = 50% 범위(P25~P75), 점 = 오늘 실제 정산가. 오른쪽은 최근 적중률과 위쪽 이탈 비율이며, 막대의 세로선이 목표 80%입니다. 화면 방향을 정하기 위한 시안이며 승인 전에는 기본 화면에 넣지 않습니다.</p>
+      <div class="devc" id="devc"></div>
+    </details>
   </section>
 
   <section class="trio">
@@ -516,7 +536,61 @@ const D = /*__G2_DATA__*/null;
       const p = view[k], xx = x(p.d), yy = y(p.v), pv = view[k - 1], c = pv ? (p.v / pv.v - 1) * 100 : 0;
       vx.setAttribute("x1", xx); vx.setAttribute("x2", xx); vx.setAttribute("visibility", "visible"); dot.setAttribute("cx", xx); dot.setAttribute("cy", yy); dot.setAttribute("visibility", "visible");
       tip.hidden = false; tip.style.left = xx + "px"; tip.style.top = yy + "px"; tip.innerHTML = `${p.s} · <b>${fmt(p.v)}</b> <span class="${cls(c)}">${sign(c)}</span>`; };
+    const lt = el("g", { class: "lasttag" }, svg), lty = Math.max(m.t + 8, Math.min(H - m.b - 8, y0));
+    el("rect", { x: W - m.r + 2, y: lty - 8, width: m.r - 4, height: 16, rx: 3 }, lt);
+    const ltt = el("text", { x: W - m.r + 6, y: lty + 4 }, lt); ltt.textContent = fmt(last.v);
+    svg.onclick = ev => { const r = svg.getBoundingClientRect(), px = ev.clientX - r.left, tt = t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0);
+      if (tt > last.d.getTime()) return showBandDetail(st.h);
+      let k = 0, best = Infinity; view.forEach((p, i) => { const dd = Math.abs(p.d.getTime() - tt); if (dd < best) { best = dd; k = i; } });
+      kSel = k; showDayDetail(view, k); };
+    // 키보드: ←/→ 날짜 이동, Enter·Space 선택일 세부, End 범위 세부, Esc 닫기(마우스 없이 같은 정보)
+    let kSel = view.length - 1;
+    svg.onkeydown = ev => {
+      if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") { kSel = Math.min(view.length - 1, Math.max(0, kSel + (ev.key === "ArrowLeft" ? -1 : 1))); showDayDetail(view, kSel); }
+      else if (ev.key === "Enter" || ev.key === " ") showDayDetail(view, kSel);
+      else if (ev.key === "End") showBandDetail(st.h);
+      else if (ev.key === "Escape") fdet().hidden = true;
+      else return;
+      ev.preventDefault(); };
     svg.onmousemove = move; svg.ontouchmove = move; svg.onmouseleave = () => { tip.hidden = true; vx.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); };
+  }
+
+  const fdet = () => $("#fdet");
+  function openDetail(html) { const f = fdet(); f.innerHTML = html; f.hidden = false; const x = $(".x", f); if (x) x.onclick = () => { f.hidden = true; }; }
+  function showBandDetail(h) {
+    const B = D.bands[String(h)], b = B.q, ck = B.check, rc = B.recent || {}, s = B.stats || {};
+    const w80 = (b.p90 - b.p10) / last.v * 100, w50 = (b.p75 - b.p25) / last.v * 100;
+    openDetail(`<div class="row"><h3>${HL[h]} 뒤 참고 범위 세부 (${ulbl()})</h3><button type="button" class="x" aria-label="닫기">닫기 ✕</button></div>`
+      + `<div class="row"><span>P10 <b>${fmt(b.p10)}</b></span><span>P25 <b>${fmt(b.p25)}</b></span><span>P50 <b>${fmt(b.p50)}</b></span><span>P75 <b>${fmt(b.p75)}</b></span><span>P90 <b>${fmt(b.p90)}</b></span></div>`
+      + `<div class="row"><span>80% 폭 <b>${w80.toFixed(1)}%</b></span><span>50% 폭 <b>${w50.toFixed(1)}%</b></span><span>지난주 대비 폭 변화 <b>${B.vol_change == null ? "—" : sign(B.vol_change)}</b></span><span>변동성 감쇠 λ <b>${B.lambda}</b></span></div>`
+      + `<div class="row"><span>최근 ${rc.n || "—"}회 80% 적중 <b>${rc.cov80 == null ? "—" : rc.cov80.toFixed(1) + "%"}</b></span><span>50% 적중 <b>${rc.cov50 == null ? "—" : rc.cov50.toFixed(1) + "%"}</b></span><span>위쪽 이탈 <b>${rc.above90 == null ? "—" : rc.above90.toFixed(1) + "%"}</b></span>`
+      + `<span>${s.since || ""}부터 ${s.n || "—"}회 80% 적중 <b>${s.cov80 == null ? "—" : s.cov80.toFixed(1) + "%"}</b> (위 ${s.above90 == null ? "—" : s.above90}% · 아래 ${s.below10 == null ? "—" : s.below10}%)</span></div>`
+      + (ck ? `<div class="row"><span>${ck.origin}에 낸 범위 ${fmt(ck.q.p10)}~${fmt(ck.q.p90)} → 오늘 ${fmt(ck.realized)} (범위 안 위치 ${ck.pos == null ? "—" : ck.pos + "%"} · ${ck.in80 ? "80% 범위 안" : "벗어남"})</span></div>` : "")
+      + `<p class="note">적중 = 같은 방식으로 과거에 매일 낸 범위가 실제 정산가를 담은 비율입니다. 범위는 과거 변동의 요약이며 가격 전망이 아닙니다.</p>`);
+  }
+  function showDayDetail(view, k) {
+    const p = view[k], j = P.indexOf(p), pv = P[j - 1], c = pv ? (p.v / pv.v - 1) * 100 : null;   // 전체 이력 기준 — 표시 기간 밖도 비교
+    const w = P.slice(Math.max(0, j - 20), j).map(q => q.v), hi = w.length ? Math.max(...w) : null, lo = w.length ? Math.min(...w) : null;   // 선택일 제외 직전 20거래일
+    const back = h => { const i = j - h; return i >= 0 ? (p.v / P[i].v - 1) * 100 : null; };
+    const f = v => v == null ? "—" : `<span class="${cls(v)}">${sign(v)}</span>`;
+    openDetail(`<div class="row"><h3>${p.s} 정산가 ${fmt(p.v)} ${ulbl()}</h3><button type="button" class="x" aria-label="닫기">닫기 ✕</button></div>`
+      + `<div class="row"><span>전일 대비 ${f(c)}</span><span>1주 ${f(back(5))}</span><span>1개월 ${f(back(20))}</span><span>3개월 ${f(back(60))}</span></div>`
+      + `<div class="row"><span>직전 ${w.length}거래일(이날 제외) 최고 <b>${hi == null ? "—" : fmt(hi)}</b></span><span>최저 <b>${lo == null ? "—" : fmt(lo)}</b></span><span>이날 이후 최근 정산가(${last.s})까지 <b>${sign((last.v / p.v - 1) * 100)}</b></span></div>`);
+  }
+  function drawDeviation() {
+    const box = $("#devc"); if (!box) return;
+    let h = `<b>기간</b><b>그 기간 전에 낸 범위 · 오늘 실제(점)</b><b>최근 적중 · 위쪽 이탈</b>`;
+    [1, 5, 20, 60].forEach(k => { const B = D.bands[String(k)], ck = B.check, rc = B.recent || {};
+      // 오늘 비교와 최근 적중은 따로 그림 — 오늘 채점이 없어도 최근 적중·80% 표지는 보임(5차 검토 14번)
+      let bar = `<span class="note">채점 자료 없음</span>`;
+      if (ck) { const lo = Math.min(ck.q.p10, ck.realized) * 0.995, hi = Math.max(ck.q.p90, ck.realized) * 1.005, pc = v => ((v - lo) / (hi - lo) * 100).toFixed(1);
+        bar = `<div class="devbar" title="${ck.origin} 발행 ${fmt(ck.q.p10)}~${fmt(ck.q.p90)} → 오늘 ${fmt(ck.realized)}">`
+          + `<i class="band" style="left:${pc(ck.q.p10)}%;right:${100 - pc(ck.q.p90)}%"></i><i class="mid" style="left:${pc(ck.q.p25)}%;right:${100 - pc(ck.q.p75)}%"></i>`
+          + `<i class="dot" style="left:${pc(ck.realized)}%"></i></div>`; }
+      h += `<span>${HL[k]}</span>${bar}`
+        + `<span>${rc.cov80 == null ? "—" : `<span class="pill ${rc.cov80 >= 75 ? "ok" : rc.cov80 >= 65 ? "warn" : "bad"}">${rc.cov80.toFixed(1)}%</span>`} · 위 ${rc.above90 == null ? "—" : rc.above90.toFixed(1) + "%"}`
+        + (rc.cov80 == null ? "" : `<div class="covbar" role="img" aria-label="최근 80% 적중 ${rc.cov80.toFixed(1)}% · 목표 80%"><i class="fill" style="width:${Math.min(100, Math.max(0, rc.cov80)).toFixed(1)}%"></i><i class="tgt" title="목표 80%"></i></div>`) + `</span>`; });
+    box.innerHTML = h;
   }
 
   function drawHorizonTable() {
@@ -769,7 +843,7 @@ const D = /*__G2_DATA__*/null;
     $$("[data-h]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.h === st.h)));
     $("#u-usc").setAttribute("aria-pressed", String(st.unit === "usc")); $("#u-mt").setAttribute("aria-pressed", String(st.unit === "mt"));
     $("#q-vol").value = st.vol; $("#q-cur").value = st.cur; if ([5, 20, 60].includes(st.h)) $("#q-h").value = String(st.h);
-    drawVerdict(); drawChart(); drawCalc(); drawHorizonTable(); drawLenses(); drawPrinciples(); save();
+    drawVerdict(); drawChart(); drawCalc(); drawHorizonTable(); drawDeviation(); { const f = fdet(); if (!f.hidden) { if (/참고 범위 세부/.test(f.textContent)) showBandDetail(st.h); else f.hidden = true; } } drawLenses(); drawPrinciples(); save();
   }
   $$("[data-span]").forEach(b => b.onclick = () => { st.span = +b.dataset.span; sync(); });
   $$("[data-h]").forEach(b => b.onclick = () => { st.h = +b.dataset.h; sync(); });

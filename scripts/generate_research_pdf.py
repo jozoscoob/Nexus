@@ -158,7 +158,7 @@ def _translate_to_english(md_text: str) -> str | None:
         print("[정보] OPENAI_API_KEY 미등록 — 영어 번역 건너뜀")
         return None
 
-    model = "gpt-4o-mini"
+    model = "gpt-6.2-sol"   # 2026-12-12 기본값 교체(구 gpt-4o-mini)
 
     system_prompt = (
         "You are a professional technical translator specializing in commodity trading and supply chain documents. "
@@ -182,7 +182,7 @@ def _translate_to_english(md_text: str) -> str | None:
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": chunk},
                 ],
-                max_tokens=8192,
+                max_completion_tokens=8192,   # gpt-6.2-sol은 max_tokens 미지원(2026-12-12 확인)
             )
             translated_parts.append(r.choices[0].message.content)
             if len(chunks) > 1:

@@ -1,4 +1,5 @@
-# C-07: Documentation & Visualization (문서화·시각화)
+# C-07: Business Intelligence & Documentation (BI·시각화 + 문서화)
+> **2026-12-12 역할 재정의**: BI 전문(요구 파악 → 대시보드 설계 → 오픈소스 구현). 정본 범위표는 agent 파일 'BI 전문 범위'.
 > **Type**: Common Agent — 모든 단계. 산출물을 전달 형태로 만들고, 작업 회차 종료 시 기록을 정리한다.
 > **Model**: Claude Sonnet 5.5 · medium — 정본 `.claude/agents/c07-documentation-visualization.md` frontmatter · `skills/INDEX.md`
 > **통합**: 2026-12-11 '보고·시각화'와 '문서화·지식 관리'를 하나로 합침(승인자 지시 2026-12-10). 시맨틱·온톨로지는 P1-06 소관.

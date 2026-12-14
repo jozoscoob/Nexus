@@ -27,7 +27,9 @@ OPS = ROOT / "reports" / "ops"
 PIPE = ROOT / "reports" / "pipeline"
 REMOTE = os.environ.get("NEXUS_DRIVE_REMOTE", "nexusdrive")
 CATEGORY = os.environ.get("NEXUS_DRIVE_CATEGORY", "G1")
-G1_APP_CATEGORY = os.environ.get("NEXUS_DRIVE_G1_APP", "G1 보고서 (서버 자동)")
+# 2026-12-12 승인자가 앱 폴더 'G1 보고서 (서버 자동)'을 'G1'로, 'Obsidian 볼트 (서버 자동)'을 'Obsidian Vault'로 이름을 바꾸고
+#   중복 폴더를 합침 — 이름으로 찾는 경로라 옛 이름이면 다음 실행이 새 중복 폴더를 만든다. 바뀐 이름을 따른다.
+G1_APP_CATEGORY = os.environ.get("NEXUS_DRIVE_G1_APP", "G1")
 REVIEW_CATEGORY = "Codex 검토"   # 승인자 지시(2026-12-03) — 승인 필요·불명확 항목 날짜 폴더 사본
 DOCS_CATEGORY = "운영 문서"      # 승인자 지시(2026-12-07) — 그날 작성한 운영 문서를 Drive로 전달
 DRY_RUN = os.environ.get("NEXUS_DRIVE_DRY_RUN") == "1"
@@ -196,7 +198,7 @@ def upload(day: str, extra: list[Path]) -> int:
 
 
 VAULT_SRC = ROOT / "data" / "vault_view" / "Nexus"
-VAULT_DST = os.environ.get("NEXUS_VAULT_DRIVE_PATH", "Obsidian 볼트 (서버 자동)/Nexus")
+VAULT_DST = os.environ.get("NEXUS_VAULT_DRIVE_PATH", "Obsidian Vault/Nexus")   # 2026-12-12 승인자 이름 변경 반영
 
 
 def sync_vault() -> int:

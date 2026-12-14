@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -18,7 +19,9 @@ PY = sys.executable
 #   portwatch(IMF 해협 통과 척수 — AISstream 해협 집계 대체) 신규. Perplexity 경로는 2026-12-11 전면 제거.
 CONNECTORS = ["economic", "climate", "gpr", "wasde", "production", "commodity", "customs", "cot",
               "geointel", "shipping", "portwatch", "maritime_alerts", "acled", "agtransport",
-              "ais"]   # 2026-12-12: 해협 위험 복합 지수(수신기 일별 파일 기반) 수집 목록 복귀
+              "ais",   # 2026-12-12: 해협 위험 복합 지수(수신기 일별 파일 기반) 수집 목록 복귀
+              "public_capture",   # 2026-12-12: 동결 BDI 대체 확인값(공개 RSS 캡처·BDRY) — 신선도 전용
+              "policy_sources"]   # 2026-12-12: EPU·미 연방관보(RFS·대중 관세) — 검색 LLM 대체, 신선도 전용
 MANUAL_PARSERS = ["ingest_te_xlsx", "normalize_te_units", "ingest_wasde_xlsx", "ingest_psd_data", "ingest_gats_data",
                   "ingest_ice_volumes", "ingest_nasa_power_xlsx", "ingest_customs_gw_uploads",
                   "ingest_fx_brl_usd_xlsx", "ingest_enso_oni_xlsx"]
@@ -46,7 +49,10 @@ JOBS: dict[str, tuple[list[list[str]], bool]] = {
                  [PY, "-m", "pytest", "-q", "tests"]], False),
     # Codex 검증(SPEC §3.8): runner가 입력 준비(공개 사본·제한 원천은 통계만) → 격리 검증 컨테이너 호출 → 제안 게이트.
     #   검증 컨테이너가 없으면(노트북) 호출 단계가 '미실행'으로 건너뜀
-    "codex_verify_data": ([[PY, "scripts/codex_prepare.py", "data"], [PY, "scripts/codex_remote.py", "data"],
+    #   2026-12-12(승인자 지시 — 규칙 먼저·LLM은 규칙이 못 보는 것만): C-08 품질 규칙이 먼저 판정하고 그 결과가
+    #   Codex 입력(rule_results.json)으로 넘어간다. 규칙 실패는 단계 실패로 기록되지만 Codex 검토는 계속 진행(비치명).
+    "codex_verify_data": ([[PY, "-m", "src.pipeline.validators.c08_dq_validator", "--latest-only"],
+                           [PY, "scripts/codex_prepare.py", "data"], [PY, "scripts/codex_remote.py", "data"],
                            [PY, "scripts/codex_gate.py"], [PY, "scripts/codex_review_log.py", "gate"]], False),
     "codex_verify_semantic": ([[PY, "scripts/codex_prepare.py", "semantic"],
                                [PY, "scripts/codex_remote.py", "semantic"]], False),
@@ -131,6 +137,7 @@ CHILD_ENV = {k: v for k, v in os.environ.items() if not (ROLE == "verifier" and 
 TAIL_CHARS = 4000
 ALERT_MAX_BYTES = 16384
 _lock = threading.Lock()
+LOCK_WAIT_S = int(os.environ.get("JOB_LOCK_WAIT_S", "1800"))   # 0이면 기다리지 않고 즉시 409
 SUMMARY_PREFIX = "__SUMMARY__"
 
 
@@ -164,10 +171,12 @@ def run_job(name: str) -> tuple[int, dict]:
     log_path = LOG_DIR / f"{name}_{time.strftime('%Y%m%d_%H%M%S')}.log"
     results = []
     started_at = time.strftime("%Y-%m-%dT%H:%M:%S")      # 실제 시작 시각(메일 시작 시각 표기용 — 2026-12-12)
+    # 작업 실행 ID — 같은 실행의 단계끼리만 결과를 주고받게 한다(규칙 검사 보고서가 이전 실행 것이면 무효, 12-13)
+    run_env = {**CHILD_ENV, "NEXUS_JOB_RUN_ID": f"{name}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"}
     with log_path.open("w", encoding="utf-8") as log:
         for argv in steps:
             t0 = time.time()
-            proc = subprocess.run(argv, cwd=REPO, capture_output=True, text=True, env=CHILD_ENV)
+            proc = subprocess.run(argv, cwd=REPO, capture_output=True, text=True, env=run_env)
             log.write(f"$ {' '.join(argv)}\n{proc.stdout}{proc.stderr}\n")
             results.append({"step": " ".join(argv[1:]), "returncode": proc.returncode,
                             "seconds": round(time.time() - t0, 1),
@@ -211,8 +220,11 @@ class Handler(BaseHTTPRequestHandler):
         name = self.path.removeprefix("/run/")
         if name not in JOBS:
             return self._send(404, {"error": f"[오류] 알 수 없는 작업: {name}"})
-        if not _lock.acquire(blocking=False):
-            return self._send(409, {"error": "[경고] 다른 작업이 실행 중입니다."})
+        # 다른 작업이 돌고 있으면 바로 거절하지 않고 최대 LOCK_WAIT_S초 기다린다(2026-12-13: 05:00 시장 작업의
+        # Drive 볼트 미러가 길어져 05:35 일별 파이프라인 15단계가 모두 409로 건너뛰어짐). n8n 단계 제한 시간은 2시간.
+        got = _lock.acquire(timeout=LOCK_WAIT_S) if LOCK_WAIT_S > 0 else _lock.acquire(blocking=False)
+        if not got:
+            return self._send(409, {"error": f"[경고] 다른 작업이 실행 중입니다({LOCK_WAIT_S}초 대기 후 거절)."})
         try:
             self._send(*run_job(name))
         finally:

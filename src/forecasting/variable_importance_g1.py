@@ -438,6 +438,8 @@ FILE_PATTERNS: dict[str, str] = {
     "ais_strait_risk":       "해협 탱커 통항(AIS·일별 실시간 집계)",
     # 2026-12-12: 신선도 표기 전용 — 피처 마트 제외 접두사라 G1 점수에 들어가지 않음
     "nass_crop_progress":    "작황 진척·등급(USDA NASS 주간·4~11월 — 신선도 전용)",
+    "capture_public":        "해운지수 공개 캡처(BDI 기사 제목·BDRY ETF — 신선도 전용)",
+    "policy_sources":        "정책 원천(경제정책 불확실성 EPU·미 연방관보 RFS·대중 관세 문서 — 신선도 전용)",
     # A-291: 시장·유통 구조 지표(대두유–팜유 차이·BOHO·기름 가치 비중·바이오연료 비중·한국 수입 원산지)
     "structural_indicators": "시장·유통 구조 지표(파생 — src/features/structural_indicators.py)",
 }
@@ -585,6 +587,8 @@ SOURCE_CADENCE_BDAYS: dict[str, int] = {
     "gain_historical": 60, "unstructured_signals_historical": 60, "gats_quantity_historical": 60,
     "gats_value_historical": 60, "customs_gw_historical": 60, "customs_gw_uploads": 60,
     "production_data": 400,
+    "capture_public": 5,
+    "policy_sources": 5,
     "nass_crop_progress": 110,   # 비시즌(12~3월) 허용치 — 발표 시즌은 _cadence_bdays()가 주간 기준으로 좁힘
 }
 _DEFAULT_CADENCE_BDAYS = 45
@@ -2187,10 +2191,7 @@ def _render_html(
     current_values: dict[str, str] | None = None,
 ) -> str:
     """G1 분석 보고서 HTML 렌더링 (한국어 + 영어 이중언어)."""
-    font_import = (
-        "@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap');"
-        if lang == "ko" else ""
-    )
+    font_import = ""   # 외부 요청 없음(2026-12-13 승인자 지시) — 웹폰트 @import 제거, 설치 글꼴 사용
     # weasyprint(PDF)는 @import 웹폰트를 오프라인 CI에서 받지 못함 → 시스템 설치 폰트명을
     # 1순위로 둬야 한국어 글리프가 '?'로 깨지지 않음. apt fonts-noto-cjk = 'Noto Sans CJK KR'.
     # (A-056: 'Noto Sans KR'는 웹폰트명이라 CI 미설치 → 폴백 실패 → notdef '?' 발생)

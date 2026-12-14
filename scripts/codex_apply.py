@@ -8,6 +8,7 @@ as-of 게이트(validate_asof) 재검사 → 실패 시 백업으로 즉시 복�
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -23,6 +24,14 @@ WORK = Path(os.environ.get("CODEX_WORK_HOST", str(ROOT / "codex_work")))
 KEEP_DAYS = yaml.safe_load((ROOT / "config" / "codex_data_access.yaml").read_text(encoding="utf-8"))[
     "snapshot_keep_days"]
 BACKUP = ROOT / "data" / "snapshots" / "codex_backup"
+
+
+def _sha(f: Path) -> str:
+    h = hashlib.sha256()
+    with f.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def _prune() -> None:
@@ -49,17 +58,43 @@ def main(pid: str, reject: bool) -> int:
         src = WORK / "queue" / pid / item["file"]
         real = ROOT / "data" / "raw" / item["file"]
         bak = BACKUP / f"{date.today():%Y-%m-%d}" / pid / item["file"]
+        staged, exp = item.get("staged_sha256"), item.get("expected_sha256")
+        # 두 해시가 모두 있어야 적용 — 없는 옛 큐 항목은 게이트를 다시 거쳐야 함(5차 검토 4번)
+        if not (isinstance(staged, str) and isinstance(exp, str)):
+            raise SystemExit(f"[오류] 검사 기준 해시가 없는 제안 — 게이트를 다시 실행하세요: {pid}")
+        if _sha(src) != staged:                 # 백업·검증 전에 먼저 큐 사본 확인(4차 검토 2번)
+            raise SystemExit(f"[오류] 큐의 수정본이 게이트 검사 때와 다름 — 적용 중단: {item['file']}")
         bak.parent.mkdir(parents=True, exist_ok=True)
 
         def _asof() -> subprocess.CompletedProcess:
             return subprocess.run([sys.executable, "scripts/validate_asof.py"], cwd=ROOT, capture_output=True, text=True)
 
+        # 동시 쓰기 배제: 자동 적용은 러너 작업 안에서만 실행되고, 러너는 작업을 전역 잠금으로 하나씩 돌린다
+        # (docker/jobs.py _lock — 수집기도 같은 잠금 아래 작업으로 실행). 수동 실행은 러너 작업이 없을 때만 할 것.
         before = _asof().returncode            # 적용 전부터 실패하던 게이트는 이번 제안 탓으로 보지 않음
         shutil.copy2(real, bak)
-        shutil.copy2(src, real)
+        # 자동 적용은 규칙이 검사한 내용 그대로일 때만 — 백업(=교체 직전 실제 내용)의 해시로 확인(12-13 3차 검토 1번).
+        # 읽기 실패·불일치는 아무것도 바꾸지 않고 중단(게이트가 승인 필요로 돌림).
+        if _sha(bak) != exp:
+            bak.unlink(missing_ok=True)
+            raise SystemExit(f"[오류] 게이트 검사 뒤 실제 파일 내용이 바뀜 — 적용 중단: {item['file']}")
+        # 교체본을 같은 폴더에 준비한 뒤 원자적으로 바꾼다 — 쓰는 도중의 불완전한 파일이 보이지 않게(4차 검토 1번).
+        tmp = real.with_name(f".{real.name}.codex_tmp")
+        shutil.copyfile(src, tmp)
+        if _sha(tmp) != staged:      # 복사한 바이트 자체를 재확인(확인과 복사 사이 교체 차단)
+            tmp.unlink(missing_ok=True)
+            bak.unlink(missing_ok=True)
+            raise SystemExit(f"[오류] 큐의 수정본이 복사 중 바뀜 — 적용 중단: {item['file']}")
+        if _sha(real) != exp:           # 백업 확인과 교체 사이의 변경도 한 번 더 확인
+            tmp.unlink(missing_ok=True)
+            bak.unlink(missing_ok=True)
+            raise SystemExit(f"[오류] 교체 직전 실제 파일 내용이 바뀜 — 적용 중단: {item['file']}")
+        os.replace(tmp, real)
         chk = _asof()
         if chk.returncode and not before:
-            shutil.copy2(bak, real)
+            rb = real.with_name(f".{real.name}.codex_rb")
+            shutil.copyfile(bak, rb)
+            os.replace(rb, real)
             print(chk.stdout[-1500:])
             raise SystemExit(f"[오류] 적용 후 as-of 게이트 실패 — 백업으로 복구함: {item['file']}")
         item.update(status="적용", decided_at=datetime.now().isoformat(timespec="seconds"),

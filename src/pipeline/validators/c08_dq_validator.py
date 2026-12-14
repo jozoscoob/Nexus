@@ -16,6 +16,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import re
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -295,6 +296,23 @@ def _connector_name(stem: str) -> str:
                  if stem.startswith(prefix)), stem)
 
 
+def _latest_per_family(files: list[str]) -> list[str]:
+    """서버 모드(2026-12-12): 날짜 접미사(_YYYYMMDD)만 다른 파일은 같은 원천 — 가장 최근 파일만 검증한다.
+
+    서버의 data/raw에는 날짜별 파일이 누적돼 있어(약 300개) 전체 검증은 오래 걸리고 지난 파일의 '신선도
+    미달'이 오늘 판정을 흐린다. Actions처럼 그날 산출물만 있는 환경에서는 결과가 같다.
+    """
+    latest: dict[str, str] = {}
+    for f in files:
+        stem = Path(f).stem
+        m = re.fullmatch(r"(.+)_(\d{8})", stem)
+        # 날짜 접미사가 있는 파일끼리만 묶는다 — 날짜 없는 파일은 독립 원천으로 항상 검증(Codex 12-12 11번)
+        key = os.path.join(os.path.dirname(f), m.group(1) + "\x00dated" if m else stem)
+        if key not in latest or Path(f).stem > Path(latest[key]).stem:
+            latest[key] = f
+    return sorted(latest.values())
+
+
 def _target_contract_alerts(df: pd.DataFrame) -> list[str]:
     """모델 타깃이 거래 세션 의미 계약을 위반하면 차단 사유를 반환한다."""
     if "indicator_code" not in df.columns:
@@ -349,8 +367,15 @@ def _validate_connector(f: str) -> dict[str, Any]:
     alerts: list[str] = []
 
     # ── 파일 로드 ─────────────────────────────────────────────────────────────
+    # 한 번 읽은 바이트로 해시와 검증을 함께 한다 — 검증 뒤 해시를 따로 계산하면 그 사이 교체된 파일의
+    # 해시가 '검증한 내용'으로 기록된다(12-13 3차 검토 1번, 검사-사용 시점 경쟁).
+    sha = None
     try:
-        df = pd.read_parquet(f)
+        import hashlib
+        import io
+        raw = Path(f).read_bytes()
+        sha = hashlib.sha256(raw).hexdigest()
+        df = pd.read_parquet(io.BytesIO(raw))
     except Exception as e:
         return {
             "connector": connector_name,
@@ -457,7 +482,26 @@ def _validate_connector(f: str) -> dict[str, Any]:
         "alerts": alerts,
         "rows": rows,
         "duplicate_rows": duplicate_rows,
+        "sha256": sha,                    # 검증한 바로 그 바이트의 해시
+        # 실제로 실행한 검사의 ID — 점수로 추정하지 않음(12-13 4차 검토 5번). 범위 검사는 범위가 설정된
+        # 수치 컬럼이 있을 때만 '실행'으로 기록한다(그 밖의 컬럼 범위는 Codex 몫).
+        "checks_done": _checks_done(df),
+        "value_range_columns": sorted(c for c in df.select_dtypes(include=[np.number]).columns
+                                      if c in VALID_RANGES),
     }
+
+
+def _checks_done(df: pd.DataFrame) -> list[str]:
+    if df.empty:
+        return []
+    done = ["null_ratio", "required_columns", "full_row_duplicates", "skewness"]
+    if any(c in VALID_RANGES for c in df.select_dtypes(include=[np.number]).columns):
+        done.append("value_range")
+    if "price_date" in df.columns:
+        done.append("date_order")
+    if "ingested_at" in df.columns:
+        done.append("ingest_freshness")
+    return sorted(done)
 
 
 def main() -> None:
@@ -470,6 +514,8 @@ def main() -> None:
     Path(REPORT_DIR).mkdir(parents=True, exist_ok=True)
 
     parquet_files = glob.glob(os.path.join(RAW_DIR, "**", "*.parquet"), recursive=True)
+    if "--latest-only" in sys.argv:
+        parquet_files = _latest_per_family(parquet_files)
 
     if not parquet_files:
         # A-108: 이것은 fail-open이었다 — "검증할 것이 없음"을 WARNING으로 통과시키면
@@ -542,8 +588,11 @@ def main() -> None:
     valid_scores = [r["dq_score"] for r in results if r["status"] != "READ_ERROR"]
     overall_score = round(float(np.mean(valid_scores)) if valid_scores else 0.0, 4)
 
+    for r in results:                     # 해시는 검증 시 읽은 바이트에서 이미 계산됨 — 여기서 다시 읽지 않음(3차 1번)
+        r.setdefault("sha256", None)
     report = {
         "run_date": str(date.today()),
+        "run_id": os.environ.get("NEXUS_JOB_RUN_ID"),   # 러너 작업 실행 ID — 이번 실행의 보고서인지 확인용
         "overall_status": overall_status,
         "overall_dq_score": overall_score,
         "dq_weights": DQ_WEIGHTS,
@@ -562,6 +611,19 @@ def main() -> None:
     # ── REJECTED 시 파이프라인 차단 (exit code 1) ──────────────────────────────
     if overall_status == "REJECTED":
         sys.exit(1)
+
+
+def _file_sha256(path: Any) -> str | None:
+    """파일 내용 해시(읽기 실패 시 None — 게이트는 None을 '확인 불가'로 처리)."""
+    import hashlib
+    try:
+        h = hashlib.sha256()
+        with open(str(path), "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except (OSError, TypeError):
+        return None
 
 
 def _write_report(report: dict[str, Any]) -> str:

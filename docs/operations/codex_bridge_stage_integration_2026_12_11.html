@@ -1,0 +1,58 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codex 연동 단계 통합 구조 제안 (2026-12-11)</title><style>
+:root{--fg:#1f2328;--mut:#59636e;--line:#d1d9e0;--bg:#fff;--soft:#f6f8fa;--acc:#0b5cad}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);
+font:15px/1.65 -apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 22px 60px}
+h1{font-size:24px;margin:0 0 14px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+h2{font-size:19px;margin:30px 0 10px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+h3{font-size:16px;margin:22px 0 8px}h4{font-size:15px;margin:18px 0 6px;color:var(--mut)}
+p{margin:8px 0}ul,ol{margin:6px 0 10px;padding-left:24px}li{margin:3px 0}
+a{color:var(--acc);word-break:break-all}code{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:13px;
+font-family:Consolas,"D2Coding",monospace}pre{background:var(--soft);padding:12px;border-radius:6px;overflow:auto}
+pre code{background:none;padding:0}table{border-collapse:collapse;margin:10px 0;width:100%;font-size:14px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}th{background:var(--soft)}
+blockquote{margin:8px 0;padding:4px 12px;border-left:4px solid var(--line);color:var(--mut)}
+details{border:1px solid var(--line);border-radius:6px;padding:6px 12px;margin:10px 0}summary{cursor:pointer;font-weight:600}
+hr{border:0;border-top:1px solid var(--line);margin:22px 0}
+@media print{main{max-width:none}details{border:0}}
+</style></head><body><main>
+<h1>Codex 연동 단계 통합 구조 제안 (2026-12-11)</h1>
+<blockquote>승인자 지시(2026-12-10, 역할 중복 의견 5): codex_bridge.py의 단계 통합 구조를 제안.<br><strong>2026-12-11 승인자 결정: A안 채택 — 이행 완료</strong>(입력 준비 codex_prepare.py collect|process|analyze, 실행 codex_verifier.py, runner Codex 호출 제거).</blockquote>
+<h2>1. 지금 구조와 문제</h2>
+<table><thead><tr><th>경로</th><th>실행 위치</th><th>Codex 실행 방식</th><th>매일 파이프라인</th><th>상태</th></tr></thead><tbody>
+<tr><td><code>codex_verifier.py</code> data·semantic·summarize·investigate·market</td><td>격리 검증 컨테이너(내부 전용망·OpenAI 프록시만 허용, 읽기 전용 입력·버려도 되는 스테이징)</td><td>컨테이너가 격리를 맡고 Codex 자체 샌드박스는 끔</td><td><strong>사용 중</strong>(05:07 시장, 06:02 시맨틱·요약, 06:44 데이터)</td><td>정상 — 12-11 데이터 검증은 파일을 열고 회귀를 오프라인 재현까지 함</td></tr>
+<tr><td><code>codex_bridge.py verify collect·process·analyze</code></td><td>일반 runner 컨테이너</td><td><code>codex exec --sandbox read-only</code></td><td>사용 안 함(데모·롤백 워크플로우 nexus_01~03만)</td><td><strong>판독 불가</strong> — runner에서 Codex 읽기 전용 샌드박스(bwrap)가 사용자 네임스페이스를 못 만들어 파일을 열지도 명령을 돌리지도 못함. 실행하면 프롬프트만 보고 답함</td></tr>
+<tr><td><code>codex_bridge.py verify</code>(구 일괄)·<code>verify_data</code>·<code>verify_semantic</code></td><td>runner</td><td>같음</td><td>사용 안 함</td><td>위와 같은 판독 불가. verifier의 data·semantic과 중복</td></tr>
+<tr><td><code>codex_bridge.py crawl</code> + <code>check_contract</code></td><td>runner</td><td>Codex 미사용(외부 크롤러 명령 실행 후 결정론적 계약 검사)</td><td>사용 안 함(<code>CODEX_CRAWLER_CMD</code> 미설정 → 건너뜀)</td><td>정상. 유일한 크롤러 산출물 계약(as-of·출처 필드) 검사</td></tr></tbody></table>
+<p>핵심: <strong>LLM 검토가 두 실행 경로로 나뉘어 있고, 그중 runner 경로는 서버에서 눈을 가린 채 돈다.</strong> 매일 결과에는 영향이 없지만(매일 경로는 verifier), 데모·롤백 워크플로우를 쓰는 날에는 &#x27;검증했다&#x27;는 기록만 남고 실제로는 파일을 못 본 결과가 나온다.</p>
+<h2>2. 제안 구조 — &quot;LLM 검토는 verifier 한 곳, 결정론 검사는 runner&quot;</h2>
+<pre><code>runner(데이터·키 보유)                         격리 검증 컨테이너(키·원본 없음)
+ ├ 수집·가공·분석 단계                          ├ codex_verifier.py &lt;stage&gt;
+ ├ codex_prepare.py &lt;stage&gt;  ──입력 사본·요약──▶ │   stage ∈ data, semantic, summarize, investigate, market,
+ │   (공개 사본·요약 통계·코드 목록·점검표)        │           + collect, process, analyze  ← codex_bridge에서 이관
+ ├ 결정론 검사(계약·as-of·범위)                 └ /work/out/&lt;stage&gt;/report.md · proposals.json
+ │   codex_bridge.py crawl / check_contract     
+ └ codex_apply(승인분만 적용)  ◀──제안·스테이징 파일──</code></pre>
+<ol>
+<li><strong>단계 정의 한 곳</strong>: <code>codex_bridge.STAGES</code>(collect·process·analyze의 산출물·코드·점검표)를 <code>codex_verifier</code>의 단계 표로 옮긴다. 프롬프트는 기존 STAGE_PROMPT를 verifier 공통 머리말(COMMON) 뒤에 붙이는 형태로 재사용.</li>
+<li><strong>입력 준비는 runner</strong>: <code>codex_prepare.py</code>에 collect·process·analyze 준비를 추가한다 — 오늘 갱신된 산출물 중 공개 데이터는 사본, 제한(라이선스) 원천은 요약 통계만, 코드는 이미 마운트된 <code>/repo/src·scripts·config</code>를 경로 목록으로 전달. 지금 data 단계와 같은 규칙이라 새 노출 범위가 생기지 않는다.</li>
+<li><strong>실행은 verifier</strong>: n8n 데모·롤백 워크플로우의 <code>codex_verify_collect|process|analyze</code> 노드를 <code>codex_prepare → codex_verify_&lt;stage&gt;</code>(verifier 호출)로 바꾼다.</li>
+<li><strong>runner에 남기는 것</strong>: <code>crawl</code>과 <code>check_contract</code>(LLM 없음). <code>codex_bridge.py</code>는 이 두 기능만 남는 작은 파일이 된다.</li>
+<li><strong>runner의 Codex 호출 차단</strong>: <code>_codex_cmd</code>를 없애 runner에서 Codex가 판독 불가 상태로 도는 일을 원천 차단한다.</li>
+<li><strong>일회성 교차검증</strong>(예: 12-10 ESR 0 채움 검증)은 runner에서 Codex를 직접 부르지 않고 <code>codex_work/inputs/adhoc/</code>에 근거 사본을 두고 verifier의 investigate 단계로 돌린다.</li>
+</ol>
+<h2>3. 대안과 비교</h2>
+<table><thead><tr><th>안</th><th>내용</th><th>장점</th><th>단점</th></tr></thead><tbody>
+<tr><td><strong>A(추천)</strong> verifier 일원화</td><td>위 2절</td><td>격리 규칙 하나·판독 가능·중복 제거·보안 설정 무변경</td><td>준비 코드 추가(약 반나절), 데모 워크플로우 재가져오기</td></tr>
+<tr><td>B runner 샌드박스 허용</td><td>runner 컨테이너에 사용자 네임스페이스 허용(seccomp·커널 설정 완화)</td><td>코드 변경 최소</td><td><strong>보안 통제 완화</strong> — 키·원본 데이터가 있는 컨테이너의 격리를 약하게 만듦. 승인 대상이며 추천하지 않음</td></tr>
+<tr><td>C runner 경로 폐기</td><td>collect·process·analyze 검토 삭제</td><td>가장 단순</td><td>단계별 점검표(누수·값 충돌·화면 수치 대조) 기능이 사라짐</td></tr></tbody></table>
+<h2>4. 이행 순서(결정 후)</h2>
+<ol>
+<li><code>codex_prepare.py</code>에 collect·process·analyze 준비 추가 + 단위 테스트(제한 원천은 통계만 나가는지)</li>
+<li><code>codex_verifier.py</code> 단계 표 이관, 시험 실행 1회(서버 verifier, 메일 없이)</li>
+<li>n8n 데모·롤백 워크플로우 노드 교체 → 가져오기</li>
+<li><code>codex_bridge.py</code>에서 verify 계열·<code>_codex_cmd</code> 제거(crawl·check_contract 유지), 문서·변경 기록 반영</li>
+</ol>
+<h2>5. 매일 실행 영향</h2>
+<p>없음. 매일 파이프라인은 이미 verifier 경로만 쓴다. 바뀌는 것은 데모·롤백 워크플로우의 검증 노드뿐이다.</p>
+</main></body></html>

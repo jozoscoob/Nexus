@@ -8,10 +8,10 @@ LLM 라우터 — 작업 유형에 따라 최적 LLM으로 자동 라우팅.
   Claude Pro      → Claude Code 세션 직접 처리 (CLAUDE_NATIVE passthrough)
 
 라우팅 기준:
-  REAL_TIME_RESEARCH   → OpenAI GPT-4o-mini/4o  (2026-12-11 Perplexity 제거 — 웹 검색 없음, 최신 시황은 RSS 다이제스트·Codex 보고서 참조)
+  REAL_TIME_RESEARCH   → OpenAI gpt-6.2-sol/4o (2026-12-12 기본값 교체)  (2026-12-11 Perplexity 제거 — 웹 검색 없음, 최신 시황은 RSS 다이제스트·Codex 보고서 참조)
   DEEP_RESEARCH        → OpenAI GPT-4o  (2026-12-11 Perplexity 제거 — 심층 조사도 OpenAI로 라우팅)
   LARGE_DOCUMENT       → Gemini 2.5 Pro  (문서 > 50 페이지, 멀티모달)
-  STRUCTURED_EXTRACT   → OpenAI GPT-4o-mini/4o  (JSON/표 추출, 산술 검증)
+  STRUCTURED_EXTRACT   → OpenAI gpt-6.2-sol/4o (2026-12-12 기본값 교체)  (JSON/표 추출, 산술 검증)
   CLAUDE_NATIVE        → passthrough  (코드 생성, 복잡한 추론 — Claude가 직접 처리)
 """
 
@@ -20,7 +20,17 @@ from __future__ import annotations
 from enum import Enum
 from typing import Optional
 
-from src.utils.gemini_client import count_tokens   # C-012: Gemini 라우팅 배제 — 토큰 계수 유틸만 유지
+
+
+def count_tokens(text: str) -> int:
+    """토큰 수 — Gemini 계수기는 실제로 쓸 때만 불러옴(OpenAI 전용 작업은 Gemini 모듈을 로드하지 않음)."""
+    try:                                            # C-012: Gemini 라우팅 배제 — 토큰 계수 유틸만 유지
+        from src.utils.gemini_client import count_tokens as _gemini_count
+    except ImportError:                             # 서버 이미지에 Gemini SDK 없음 — 근사(4자 ≈ 1토큰)
+        return len(text or "") // 4
+    return _gemini_count(text)
+
+
 from src.utils.openai_client import query_openai, GPT4O_MODEL, GPT4O_MINI_MODEL
 
 # 문서를 Gemini로 보내는 최소 토큰 기준 (~50 페이지 분량)

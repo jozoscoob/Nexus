@@ -24,7 +24,9 @@ def test_resend_hours_later_reads_morning_run(tmp_path, monkeypatch):
     _log(tmp_path, "drive_upload", morning + timedelta(hours=1, minutes=18), failed=["x"])
     _log(tmp_path, "baseline", morning - timedelta(days=1))   # 어제 실행 — 들어오면 안 됨
     res = ps._fresh_results(now)
-    assert set(res) == {"collect_free", "g1_report", "drive_upload"}
+    ran = {j for j, d in res.items() if not d.get("not_run")}
+    assert ran == {"collect_free", "g1_report", "drive_upload"}
+    assert res["baseline"].get("not_run")                     # 오늘 실행 안 된 단계는 미실행으로 표시(12-13)
 
 
 def test_no_run_today_falls_back_to_recent_window(tmp_path, monkeypatch):
@@ -32,4 +34,6 @@ def test_no_run_today_falls_back_to_recent_window(tmp_path, monkeypatch):
     now = datetime.now().replace(hour=20, minute=0, second=0, microsecond=0)
     _log(tmp_path, "collect_free", now - timedelta(days=1))
     _log(tmp_path, "g1_report", now - timedelta(hours=1))
-    assert set(ps._fresh_results(now)) == {"g1_report"}
+    _log(tmp_path, "digest", now - timedelta(hours=1))         # 05:00 시장 작업 로그 — 파이프라인 성공으로 세지 않음
+    res = ps._fresh_results(now)
+    assert {j for j, d in res.items() if not d.get("not_run")} == {"g1_report"}

@@ -717,8 +717,8 @@ def main() -> int:
             missing_all += missing
             lines.append("")
             continue
-        lines.append("| 지표 | 일자 | 값 | 근거 발췌 |")
-        lines.append("|---|---|---|---|")
+        lines.append("| 지표 | 일자 | 분야 | 값 | 근거 발췌 |")
+        lines.append("|---|---|---|---|---|")
         seen = set()
         for r in sorted(hit, key=lambda x: (x["indicator"], x["date"]), reverse=True):
             key = (r["indicator"], r["date"])
@@ -726,7 +726,7 @@ def main() -> int:
                 continue
             seen.add(key)
             note = r["note"].replace("|", "／").replace("\n", " ")[:220]
-            lines.append(f"| `{r['indicator']}` | {r['date']} | {r['value']} | {note} |")
+            lines.append(f"| `{r['indicator']}` | {r['date']} | {_field_label(r['note'])} | {r['value']} | {note} |")
         lines.append("")
 
     lines += ["## 수집 상태 요약", "",
@@ -744,6 +744,21 @@ def main() -> int:
     _append_archive(rows)
     _emit_ontology_candidates(rows)
     return 0
+
+
+def _field_label(note: str) -> str:
+    """근거 발췌의 기사 제목 → 고정 분류표 분야 라벨(승인자 지시 2026-12-12). 분류표를 못 읽어도 다이제스트는 계속."""
+    title = re.sub(r"^\s*\[[^\]]*\]\s*", "", str(note or "")).split(" — ")[0]
+    try:
+        import sys as _sys
+        here = str(Path(__file__).resolve().parent)
+        if here not in _sys.path:
+            _sys.path.insert(0, here)
+        from field_taxonomy import classify
+        return classify(title)["label"]
+    except Exception as e:  # noqa: BLE001 — 분류 실패가 다이제스트를 멈추면 안 됨
+        print(f"[경고] 분야 분류 실패(비치명): {type(e).__name__}")
+        return "—"
 
 
 _PROXY_TAG_RE = re.compile(r"^(\s*\[[^\]]*\]\s*)(.*)$", re.S)

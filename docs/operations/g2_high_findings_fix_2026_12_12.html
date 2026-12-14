@@ -1,0 +1,100 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>오늘 고친 두 가지 중대 결함 — G2 달러 계산기, 백테스트 채점 0건 (2026-12-12)</title><style>
+:root{--fg:#1f2328;--mut:#59636e;--line:#d1d9e0;--bg:#fff;--soft:#f6f8fa;--acc:#0b5cad}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);
+font:15px/1.65 -apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 22px 60px}
+h1{font-size:24px;margin:0 0 14px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+h2{font-size:19px;margin:30px 0 10px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+h3{font-size:16px;margin:22px 0 8px}h4{font-size:15px;margin:18px 0 6px;color:var(--mut)}
+p{margin:8px 0}ul,ol{margin:6px 0 10px;padding-left:24px}li{margin:3px 0}
+a{color:var(--acc);word-break:break-all}code{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:13px;
+font-family:Consolas,"D2Coding",monospace}pre{background:var(--soft);padding:12px;border-radius:6px;overflow:auto}
+pre code{background:none;padding:0}table{border-collapse:collapse;margin:10px 0;width:100%;font-size:14px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}th{background:var(--soft)}
+blockquote{margin:8px 0;padding:4px 12px;border-left:4px solid var(--line);color:var(--mut)}
+details{border:1px solid var(--line);border-radius:6px;padding:6px 12px;margin:10px 0}summary{cursor:pointer;font-weight:600}
+hr{border:0;border-top:1px solid var(--line);margin:22px 0}
+@media print{main{max-width:none}details{border:0}}
+</style></head><body><main>
+<h1>오늘 고친 두 가지 중대 결함 — G2 달러 계산기, 백테스트 채점 0건 (2026-12-12)</h1>
+<blockquote>대상: 승인자 회신 8 &quot;두 문제를 어떻게 처리했는지, 그 판단 근거와 함께 알려 달라&quot;에 대한 답.<br>두 수정은 오늘 오전 배포분(서버 반영 완료)에 포함되어 있고, 외부 코드 검토(gpt-6.2-sol, 높음)에서 최종 승인을 받았다.</blockquote>
+<h2>한눈에</h2>
+<table><thead><tr><th>항목</th><th>무엇이 틀렸나</th><th>무엇으로 고쳤나</th><th>화면 숫자 영향</th></tr></thead><tbody>
+<tr><td>G2 미리보기 달러 계산기</td><td>원화 가격 범위를 <strong>오늘 환율</strong>로 나눠 달러 범위를 만들었음</td><td>모델이 직접 낸 <strong>달러 가격 범위</strong>를 그대로 씀</td><td>1개월·3개월 달러 범위가 좁아짐(구 방식이 약 12% 넓었음)</td></tr>
+<tr><td>G2 가격 범위 백테스트</td><td>채점 대상 기간(2026-11-20 이후)에 쓸 가격이 없어 <strong>채점 0건</strong>이 계속 표시됨</td><td>분석용 데이터 끝(2025-12-31) <strong>이후</strong>에만 거래소 정산가를 이어 붙임</td><td>&quot;축적 중(0건)&quot; → 실제 채점 건수 표시(아래 측정치)</td></tr></tbody></table>
+<hr>
+<h2>1. G2 달러 계산기</h2>
+<h3>무엇이 틀렸나</h3>
+<ul>
+<li>미리보기의 구매 비용 계산기는 원화·달러를 고를 수 있다. 달러를 고르면 <strong>원화 가격 범위(P10/P50/P90) ÷ 현재 환율</strong>로 금액을 냈다.</li>
+<li>원화 가격 범위에는 &quot;앞으로 환율이 어떻게 움직일지&quot;의 불확실성이 이미 들어 있다. 이것을 오늘 환율 하나로 나누면, 환율 불확실성이 <strong>달러 금액에 그대로 남는다</strong>. 달러로 사는 사람에게는 없는 위험이 범위를 부풀린다.</li>
+<li>입력이 비어 있어도 조용히 0이나 잘못된 값이 나올 수 있었다.</li>
+</ul>
+<h3>무엇으로 고쳤나</h3>
+<ul>
+<li>달러 표시는 모델이 따로 산출하는 <strong>달러 가격 범위(H.usd)</strong> 를 쓴다. 원화로 입력한 기타 비용만 현재 환율로 바꿔 더한다.</li>
+<li>달러 범위가 없거나, 원화 기타 비용을 바꿀 환율이 없으면 금액 대신 <strong>&quot;산출 불가&quot;</strong> 를 표시한다(조용한 누락 금지).</li>
+<li>달러 금액 아래에 <strong>&quot;(환율 변동 제외)&quot;</strong> 를 붙여, 원화 결제 시 환율 위험은 따로 봐야 함을 밝힌다.</li>
+</ul>
+<h3>다른 방법을 쓰지 않은 이유</h3>
+<table><thead><tr><th>대안</th><th>기각 이유</th></tr></thead><tbody>
+<tr><td>원화 범위 ÷ 환율 유지 + 경고 문구만 추가</td><td>숫자 자체가 틀린 채로 남는다. 문구는 대개 읽히지 않는다.</td></tr>
+<tr><td>원화 범위 ÷ <strong>선물환</strong> 환율</td><td>선물환은 평균 환율만 맞출 뿐, 범위 폭에 섞인 환율 변동은 그대로 남는다. 무료 선물환 원천도 없다.</td></tr>
+<tr><td>달러 범위 × 환율로 원화 범위를 역산</td><td>반대 방향의 같은 오류. 원화 범위는 원화 기준 모델 출력이 정본이다.</td></tr></tbody></table>
+<h3>시험</h3>
+<ul>
+<li>세 경우의 분기를 코드에서 확인: 정상(원화·달러 모두 값 표시), 달러 범위 누락(&quot;산출 불가&quot;), 환율 누락 + 원화 기타 비용 있음(&quot;산출 불가&quot;). 화면 자동 시험은 아직 없다 — D1 미리보기 재제작 때 브라우저 실행으로 확인한다.</li>
+<li>외부 코드 검토에서 지적 없음(최종 승인).</li>
+</ul>
+<h3>화면 숫자 영향 (현재 데이터, 환율 1,325.25원 기준, 톤당 달러)</h3>
+<table><thead><tr><th>기간</th><th>구 방식(원화÷환율)</th><th>새 방식(달러 범위)</th><th>차이</th></tr></thead><tbody>
+<tr><td>약 1개월(20거래일)</td><td>923 ~ 1,076</td><td>932 ~ 1,067</td><td>구 방식이 약 12% 넓음</td></tr>
+<tr><td>약 3개월(60거래일)</td><td>873 ~ 1,138</td><td>887 ~ 1,123</td><td>구 방식이 약 11% 넓음</td></tr>
+<tr><td>1일·1주</td><td>차이 미미</td><td>차이 미미</td><td>환율 변동이 작은 짧은 기간</td></tr></tbody></table>
+<p>원화 금액은 바뀌지 않는다. 바뀐 것은 달러를 골랐을 때만이다.</p>
+<hr>
+<h2>2. G2 가격 범위 백테스트 — 채점 0건</h2>
+<h3>무엇이 틀렸나</h3>
+<ul>
+<li>백테스트는 두 구간을 채점한다: 과거 전체(걸어가며 검증, 2010~2025)와, 사전에 봉인해 둔 <strong>최근 미공개 구간(락박스, 2026-11-20 이후)</strong>.</li>
+<li>백테스트는 분석용 데이터(피처 마트)의 가격만 읽는데, 마트는 분석 창 규칙상 <strong>2025-12-31에서 끝난다</strong>. 그래서 락박스 구간에는 가격이 하나도 없었고, 화면은 매일 &quot;축적 중(0건)&quot;을 보여 줬다. 시간이 지나도 0건에서 벗어날 수 없는 구조였다.</li>
+</ul>
+<h3>무엇으로 고쳤나</h3>
+<ul>
+<li>마트 가격의 <strong>마지막 날 뒤에만</strong> 거래소 정산가(CBOT 대두유 정산가 정본)를 이어 붙인다. 2010~2025 구간은 한 값도 바꾸지 않는다.</li>
+<li>이어 붙이는 행의 조건(미래 정보가 섞이지 않게):
+<ol>
+<li>가용 시각(available_at)이 확인되고 현재보다 이른 행만.</li>
+<li><strong>관측일 당일에 가용했던</strong> 행만 — 늦게 도착한 값은 그날을 예측 시점으로 쓰면 미래 정보가 된다.</li>
+<li>같은 날짜에 값이 다른 판(정정)이 있으면, 늦게 도착한 판까지 모두 보고 <strong>첫 정정일 전날까지만</strong> 잇는다(누수 대신 표본을 줄임).</li>
+</ol></li>
+<li>실측: 정산가 정본 4,261행 모두 당일 가용, 같은 날짜 중복 없음.</li>
+</ul>
+<h3>다른 방법을 쓰지 않은 이유</h3>
+<table><thead><tr><th>대안</th><th>기각 이유</th></tr></thead><tbody>
+<tr><td>마트 분석 창을 2026년까지 넓힘</td><td>2026년 호르무즈 국면은 아직 끝나지 않은 사건이라 학습 창에서 뺀다는 기존 결정(분석 창 2010~2025)을 깨고, G1·G2 학습 결과가 함께 바뀐다.</td></tr>
+<tr><td>락박스를 2025년 하반기로 되돌림</td><td>그 구간은 이미 &quot;이전 락박스&quot;로 채점 중이다. 새 미공개 구간을 두는 목적(사전 봉인한 미래 성적)이 사라진다.</td></tr>
+<tr><td>정산가를 겹치는 과거 구간까지 덮어씀</td><td>과거 성적이 바뀌어 이전 결과와 비교할 수 없게 된다.</td></tr>
+<tr><td>다른 원천(야후 근월물 등)으로 연장</td><td>타깃 가격과 원천·롤 규칙이 달라 같은 계열로 볼 수 없다.</td></tr></tbody></table>
+<h3>시험</h3>
+<ul>
+<li>회귀 시험(tests/test_ops_fixes_2026_12_12.py): 늦게 도착한 판, 같은 날 판과 늦은 정정이 공존하는 날, 가용 시각 열 없음, 과거 구간 불변을 각각 확인. 전체 380건 통과(36건 건너뜀).</li>
+<li>외부 코드 검토 5차까지 지적 반영 후 승인.</li>
+</ul>
+<h3>화면 숫자 영향</h3>
+<ul>
+<li>과거 전체 구간의 채점 결과는 그대로다(과거 값 불변).</li>
+<li>락박스 칸이 &quot;축적 중(0건)&quot;에서 실제 건수로 바뀐다: <strong>1일 지평 10건 채점 시작</strong>(12-12 재실행 — 정산가 정본 2026-01-02~12-11 238일 연결). 5·20일 지평은 결과일이 아직 오지 않아 0건(축적 중)이며, 걷기 전진 결과는 그대로임</li>
+<li>1·5·20·60거래일 지평은 정답 가격이 그만큼 뒤에 있어야 채점되므로, 긴 지평일수록 건수가 적다(3개월 지평은 2027년 2월 무렵부터 채점 시작).</li>
+</ul>
+<hr>
+<h2>남은 한계</h2>
+<ul>
+<li>달러 범위는 환율 변동을 뺀 값이다. 원화로 결제한다면 환율 위험을 따로 더해서 봐야 한다.</li>
+<li>락박스 표본은 아직 몇 주분이라 성적을 판단할 단계가 아니다. 숫자는 &quot;축적 현황&quot;으로만 읽는다.</li>
+</ul>
+<hr>
+<h2>English summary (for the coordinator)</h2>
+<p><strong>1. G2 dollar calculator.</strong> The cost calculator converted the KRW price band to USD by dividing by today&#x27;s FX rate. The KRW band already contains future FX uncertainty, so the USD band was inflated by risk a USD buyer does not carry. Fix: the USD view now uses the model&#x27;s own USD quantiles (H.usd); KRW &quot;other costs&quot; are converted at the current rate; missing inputs show &quot;산출 불가&quot; (not computable) instead of silent values; USD amounts are labelled &quot;excluding FX moves&quot;. Rejected: warning text only (number still wrong), forward FX (fixes the mean, not the width; no free source), back-deriving KRW from USD (same error reversed). Effect at FX 1,325.25: 20-day $923–1,076 → $932–1,067 (old ~12% wider); 60-day $873–1,138 → $887–1,123; 1- and 5-day nearly unchanged. KRW amounts unchanged.</p>
+<p><strong>2. Band backtest scoring 0.</strong> The backtest read prices only from the feature mart, which ends 2025-12-31 by the analysis-window rule, while the sealed lockbox starts 2026-11-20 — so the lockbox could never be scored. Fix: append exchange settlement prices (CBOT_BO_CLOSE) only after the mart&#x27;s last date; 2010–2025 history is untouched. Rows must have a confirmed available_at, be available on the observation day, and the series stops the day before the first corrected vintage (conflicts checked across all vintages). Measured: 4,261 settlement rows, all same-day, no duplicate dates. Rejected: widening the analysis window (breaks the 2026 shadow-period decision and shifts G1/G2), moving the lockbox back (that period is already the prior lockbox), overwriting history (breaks comparability), other sources (different roll rules). Tests: 380 passed / 36 skipped, including late-vintage and same-day-correction cases; external review approved. Effect: the 1-day lockbox now has 10 scored days (12-12 rerun with 238 settlement days, 2026-01-02 to 12-11); 5- and 20-day horizons show 0 until their outcome dates arrive; walk-forward results unchanged.</p>
+</main></body></html>

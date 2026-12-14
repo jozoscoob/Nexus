@@ -1,0 +1,49 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>별도·수동 수집이 아직 필요한 데이터 (2026-12-13 기준)</title><style>
+:root{--fg:#1f2328;--mut:#59636e;--line:#d1d9e0;--bg:#fff;--soft:#f6f8fa;--acc:#0b5cad}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);
+font:15px/1.65 -apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 22px 60px}
+h1{font-size:24px;margin:0 0 14px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+h2{font-size:19px;margin:30px 0 10px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+h3{font-size:16px;margin:22px 0 8px}h4{font-size:15px;margin:18px 0 6px;color:var(--mut)}
+p{margin:8px 0}ul,ol{margin:6px 0 10px;padding-left:24px}li{margin:3px 0}
+a{color:var(--acc);word-break:break-all}code{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:13px;
+font-family:Consolas,"D2Coding",monospace}pre{background:var(--soft);padding:12px;border-radius:6px;overflow:auto}
+pre code{background:none;padding:0}table{border-collapse:collapse;margin:10px 0;width:100%;font-size:14px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}th{background:var(--soft)}
+blockquote{margin:8px 0;padding:4px 12px;border-left:4px solid var(--line);color:var(--mut)}
+details{border:1px solid var(--line);border-radius:6px;padding:6px 12px;margin:10px 0}summary{cursor:pointer;font-weight:600}
+hr{border:0;border-top:1px solid var(--line);margin:22px 0}
+@media print{main{max-width:none}details{border:0}}
+</style></head><body><main>
+<h1>별도·수동 수집이 아직 필요한 데이터 (2026-12-13 기준)</h1>
+<blockquote>승인자 지시(회신 8, 항목 E): 데이터마다 <strong>목적 · 현재 최신 시점 · 없으면 무엇이 깨지는지</strong>를 정리한다.<br>최신 시점은 2026-12-13 서버 저장본(data/raw)에서 실측한 값이다. &#x27;공개&#x27;는 모델이 그 값을 쓸 수 있게 된 날(available_at)이다.</blockquote>
+<h2>1. 정기 수동 업로드 (자동 수집 경로 없음)</h2>
+<table><thead><tr><th>데이터</th><th>목적</th><th>현재 최신(관측 · 공개)</th><th>지금 올라와 있어야 할 판</th><th>없으면 깨지는 것</th></tr></thead><tbody>
+<tr><td>WASDE 월간표(xlsx)</td><td>발표 회차별 공급·수요 — 시점 정합 재고사용비율</td><td>2026-11월호 · 11-10 공개</td><td><strong>12월호(12-10 발표) 미반영</strong></td><td>G1 재고사용비율이 한 달 늦은 값으로 계산됨. 발표 직후 서프라이즈를 못 봄</td></tr>
+<tr><td>USDA PSD 이력(xlsx)</td><td>국가별 생산·압착·재고 이력</td><td>2026-10 기준월 · 10-12 공개</td><td>연 1회 갱신이면 충분(다음: 2027-10)</td><td>당장 깨지는 것 없음. 자동 API가 당해 연도를 채움</td></tr>
+<tr><td>GATS 미국 수출량(xlsx)</td><td>미국→한국 정제 대두유 물량(핵심 변수)</td><td>2026-09 · 10-08 공개</td><td><strong>10월분(12월 초 공개) 미반영</strong></td><td>핵심 8변수 중 한국향 수출 물량이 3개월째 정체 — 신선도 경고(한도 60영업일 초과)</td></tr>
+<tr><td>GATS 미국 수출액(xlsx)</td><td>금액 기준 보조</td><td>2025-10 · 2025-11-08 공개</td><td>2025/26 연간 파일</td><td>보조 지표라 점수 영향은 작음. 1년 넘게 정체</td></tr>
+<tr><td>관세청 GW 세부(xlsx, 10단위 HS×국가)</td><td>원산지별 수입 물량·CIF — 도착가 실측층</td><td>2026-10 · 11-15 공개</td><td><strong>11월분(12-15 공개 예정)</strong> — 이번 주 업로드 대상</td><td>참고 도착가 범위의 실측 잔차층이 한 달 늦음. 대체유 수입(팜·유채·해바라기)도 같은 경로</td></tr>
+<tr><td>ICE 월간 거래량(xlsx)</td><td>유동성 보조 신호</td><td>2026-10 · 11-05 공개</td><td>11월분(12월 초 공개)</td><td>보조 지표 — 점수 영향 작음</td></tr>
+<tr><td>FAO AMIS Market Monitor(PDF→요약)</td><td>세계 수급 정성 신호</td><td>요약은 9월호까지, 11월호 PDF는 받았으나 요약 대기</td><td><strong>12월호(12월 초 발간)</strong></td><td>월별 정성 신호(비정형 시계열)가 두 달 늦음</td></tr>
+<tr><td>USDA GAIN 보고서(PDF→요약)</td><td>국가별 정책·수급 정성 신호</td><td>12-01 판독분 · 12-02 공개</td><td>월간 수집 작업이 자동 처리(매월 1~3일) — 수동 불필요</td><td>—</td></tr></tbody></table>
+<h2>2. 설계상 동결 — 무료 대체 원천 없음</h2>
+<table><thead><tr><th>데이터</th><th>목적</th><th>현재 최신</th><th>대체 현황</th><th>없으면 깨지는 것</th></tr></thead><tbody>
+<tr><td>BDI(발틱 건화물 운임)</td><td>운임 경보</td><td>TE 이력 2026-11-19에서 정지</td><td><strong>공개 기사 캡처로 매일 확인값 저장 시작</strong>(12-12, 신선도 전용 — 과거 25일 TE와 완전 일치). G1 점수 투입은 승인 후</td><td>G1 운임 경보가 11-19 값에 머무름</td></tr>
+<tr><td>팜·유채·해바라기유 일별 시세</td><td>대체유 가격 차이</td><td>TE 이력 2026-11-19에서 정지</td><td>IMF 월간(FRED, 최신 2026-10)만 무료</td><td>대두유−팜유 가격 차이가 일별이 아니라 월별로만 계산됨</td></tr>
+<tr><td>식물성유 탱커 운임(BCAA·BCTI)</td><td>실제 화물 운임</td><td>없음</td><td>구독 전용 — 벙커유·대두 해상운임 프록시만</td><td>운임층을 직접 볼 수 없음(도착가 잔차에 섞임)</td></tr>
+<tr><td>한국 CFR 기준가(Platts·Fastmarkets)</td><td>실제 지불가</td><td>없음</td><td>구독 전용</td><td>참고 도착가 범위가 관세청 사후 CIF로만 검증됨</td></tr></tbody></table>
+<h2>3. 키·계정 등 승인자 조치가 필요한 항목</h2>
+<table><thead><tr><th>항목</th><th>목적</th><th>상태</th><th>조치</th></tr></thead><tbody>
+<tr><td>서버 <code>.env</code>의 ACLED 계정</td><td>분쟁 사건 보조 지수</td><td>12-12 수집 복구(5개 권역)</td><td>추가 조치 없음 — 인증 실패 시 실행 상태에 원인이 기록됨</td></tr>
+<tr><td>서버 Codex 로그인 파일</td><td>매일 Codex 검증</td><td>05:00 시장 작업은 정상 실행(검증 컨테이너 경유)</td><td>없음</td></tr>
+<tr><td>Databento(유료 종량제)</td><td>목표 가격 일봉</td><td>수동 실행 전용 — 승인 없이 돌리지 않음</td><td>필요 시 승인자 실행</td></tr></tbody></table>
+<h2>4. 이번 주 권장 업로드 순서</h2>
+<ol>
+<li><strong>WASDE 12월호</strong> — G1 재고사용비율에 직결, 이미 발표됨.</li>
+<li><strong>관세청 GW 11월분</strong>(12-15 공개 후) — 도착가 실측층.</li>
+<li><strong>GATS 10월분</strong> — 한국향 수출 물량.</li>
+<li>FAO AMIS 12월호 · ICE 11월분 — 보조.</li>
+</ol>
+</main></body></html>

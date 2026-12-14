@@ -135,3 +135,53 @@ def report_sources(connector: str) -> Callable[[F], F]:
                     print(f"[경고] {connector} 원천 요약 파일 저장 실패(비치명): {e}")
         return wrapper  # type: ignore[return-value]
     return deco
+
+
+def keep_failed_from_same_day(df: pd.DataFrame, out: Path, failed_codes, key: str = "indicator_code") -> pd.DataFrame:
+    """같은 날 다시 수집했는데 일부 원천이 실패했으면, 실패한 원천의 지표만 오늘 앞선 스냅샷의 행을 유지한다.
+
+    부분 성공이 같은 날의 완전한 스냅샷을 덮어써 원천 하나가 사라지는 것을 막는다(Codex 12-13 검토 13번).
+    failed_codes는 이번 실행에서 '실패'한 원천의 지표코드 — 정상 실행이 0건을 돌려준 지표는 복구하지 않는다
+    (빈 결과도 사실이므로 묵은 값으로 되살리지 않음, 12-13 4차 검토 10번). 파일을 못 읽으면 새 값만 쓴다.
+    """
+    if not failed_codes or not Path(out).is_file() or key not in df.columns:
+        return df
+    try:
+        prev = pd.read_parquet(out)
+    except Exception as e:  # noqa: BLE001 — 깨진 앞선 파일은 무시하고 새 값으로 교체
+        print(f"[경고] 오늘 앞선 스냅샷 판독 실패({type(e).__name__}) — 새 수집분만 저장")
+        return df
+    if key not in prev.columns:
+        return df
+    failed = {str(c) for c in failed_codes or ()}
+    kept = prev[prev[key].astype(str).isin(failed) & ~prev[key].isin(set(df[key]))]
+    if kept.empty:
+        return df
+    print(f"[정보] 이번 실행에 없는 지표 {kept[key].nunique()}개는 오늘 앞선 스냅샷 값을 유지: "
+          + ", ".join(sorted(map(str, kept[key].unique()))[:6]))
+    # 열은 합집합으로 — 원천별 전용 열(effective_on·chain_check 등)이 복구 행에서 빠지지 않게(12-13 3차 검토 11번)
+    return pd.concat([df, kept], ignore_index=True, sort=False)
+
+
+def prune_same_day_on_empty(out: Path, failed_codes, key: str = "indicator_code") -> None:
+    """이번 실행이 0건인데 성공한 원천이 있으면, 오늘 앞선 스냅샷에서 실패한 원천의 행만 남긴다.
+
+    성공한 원천의 0건도 사실이므로 그 원천의 묵은 행을 되살리지 않는다(12-13 5차 검토 11번).
+    남길 행이 없으면 스냅샷을 지운다. 파일을 못 읽으면 그대로 둔다(판단 근거 없음).
+    """
+    out = Path(out)
+    if not out.is_file():
+        return
+    try:
+        prev = pd.read_parquet(out)
+    except Exception as e:  # noqa: BLE001
+        print(f"[경고] 오늘 앞선 스냅샷 판독 실패({type(e).__name__}) — 그대로 둠")
+        return
+    failed = {str(c) for c in failed_codes or ()}
+    kept = prev[prev[key].astype(str).isin(failed)] if key in prev.columns else prev.iloc[0:0]
+    if kept.empty:
+        out.unlink()
+        print(f"[정보] 성공한 원천이 0건 — 오늘 앞선 스냅샷 삭제: {out.name}")
+    else:
+        kept.to_parquet(out, index=False)
+        print(f"[정보] 성공한 원천이 0건 — 실패한 원천의 앞선 행 {len(kept)}개만 유지")

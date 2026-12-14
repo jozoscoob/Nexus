@@ -11,7 +11,10 @@ from typing import Optional, Any
 from openai import OpenAI, APIStatusError, APIConnectionError
 
 GPT4O_MODEL = "gpt-4o"
-GPT4O_MINI_MODEL = "gpt-4o-mini"  # 단순 작업 / 저비용
+# 2026-12-12 승인자 지시(llm 경로 기본값 교체): gpt-4o-mini(2026-04 초기 구독 기준 저가 모델) → gpt-6.2-sol.
+#   승인자 지정 목록의 OpenAI 모델(C-05·Codex 공통)이며 서버 키로 호출 확인. 이름은 호출부 호환을 위해 유지.
+GPT4O_MINI_MODEL = "gpt-6.2-sol"
+DEFAULT_MODEL = GPT4O_MINI_MODEL
 
 
 def get_openai_client() -> OpenAI:
